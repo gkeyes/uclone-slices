@@ -701,3 +701,6 @@ fn restore_requires_each_manifest_entry_exactly_once() {
         Err(ArchiveError::Invalid)
     ));
 }
+
+#[path = "archive_compat.rs"]
+mod archive_compat;
