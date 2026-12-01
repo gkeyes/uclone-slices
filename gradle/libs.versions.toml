@@ -13,7 +13,7 @@ kyant-backdrop = "2.0.1"
 kyant-shapes = "1.2.1"
 lifecycle = "2.10.0"
 # Type-safe Navigation-Compose routes (@Serializable), hence the serialization plugin below.
-navigation = "2.9.5"
+navigation = "2.10.2"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
