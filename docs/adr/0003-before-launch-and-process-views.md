@@ -91,3 +91,16 @@
 5. 这是 Android 17 native zygote 的设计边界，不等待官方为双开提供挂载参数；enrollment 级静态识别（`nativeService` / `useAppZygote` / `zygotePreloadNative*`）可作为后续诊断增强。
 
 验证：主机测试覆盖分类边界（data-capable 域不豁免）、启动校验跳过 native、强停等待+兜底；真机验收步骤见 `docs/DEVICE_QA.md`。仍需在真机确认 AMS 的异步 zygote 清理与 Root 兜底的交互不会留下记账悬空，以及 Chrome 的 javaless renderer（`NativeOnlySandboxedProcessService`）在切换账号后正常渲染。
+
+## 模块升级后的 anchor 替换（0.3.18）
+
+0.3.17 真机上，模块更新后只点「重启 Runtime」（未整机重启）会留下上一构建的
+`/data/adb/uclone-slices-v2/namespace-anchor` 记录。anchor 的失败关闭规则只按
+`boot_id` 判断，因此新 `runtime-entry.sh` 的 `--start` 被拒绝并直接退出，`ucloned`
+从未启动、socket 不存在，Manager 显示未连接。日志只有一行 `ucloned start`。
+
+决定：失败关闭规则只覆盖「同一 boot + 记录 build 等于当前模块 build」。记录 build 与
+当前 build 不一致时，视为已完成的模块升级（旧 Runtime 已为升级停止），由
+`service.sh` 停止旧 anchor 残留进程、删除旧记录并重建；`runtime-entry.sh` 在重建失败时
+把「需要重启」写入 Runtime 日志。同 build 的命名空间在同一 boot 内丢失时仍拒绝重建：
+不能证明账号/维护视图连续。该决定不放宽账号数据视图校验。

@@ -73,6 +73,30 @@ rm -f "$PID_FILE" "$SOCKET"
 LOG_FILE=$RUNTIME_ROOT/ucloned.log
 [ ! -f "$LOG_FILE" ] || mv -f "$LOG_FILE" "$LOG_FILE.1"
 printf 'ucloned start %s build=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$BUILD_ID" >"$LOG_FILE"
+# A module upgrade stops the old Runtime but can leave a namespace anchor record from
+# the previous build within this boot. The anchor refuses same-boot reconstruction, so
+# replace only such a record: it is the documented upgrade path, and the old Runtime was
+# already stopped for that upgrade. A same-build record stays untouched and fail-closed.
+ANCHOR_RECORD=$RUNTIME_ROOT/namespace-anchor
+if [ -f "$ANCHOR_RECORD" ]; then
+    ANCHOR_OLD_BUILD=$(cut -d ' ' -f1 "$ANCHOR_RECORD" 2>/dev/null)
+    if [ -n "$ANCHOR_OLD_BUILD" ] && [ "$ANCHOR_OLD_BUILD" != "$BUILD_ID" ]; then
+        ANCHOR_OLD_PID=$(cut -d ' ' -f3 "$ANCHOR_RECORD" 2>/dev/null)
+        case "$ANCHOR_OLD_PID" in
+            ''|*[!0-9]*) ;;
+            *)
+                if kill -0 "$ANCHOR_OLD_PID" 2>/dev/null; then
+                    ANCHOR_OLD_CMD=$(tr '\0' ' ' <"/proc/$ANCHOR_OLD_PID/cmdline" 2>/dev/null)
+                    case "$ANCHOR_OLD_CMD" in
+                        *uclone-namespace-anchor*) kill -9 "$ANCHOR_OLD_PID" 2>/dev/null ;;
+                    esac
+                fi
+                ;;
+        esac
+        rm -f "$ANCHOR_RECORD"
+        printf 'ucloned upgrade replaced anchor build=%s with %s\n' "$ANCHOR_OLD_BUILD" "$BUILD_ID" >>"$LOG_FILE"
+    fi
+fi
 ANCHOR_PID=$("$MODDIR/bin/uclone-namespace-anchor" --check 2>/dev/null) || ANCHOR_PID=
 if [ -n "$ANCHOR_PID" ]; then
     UCLONE_RUNTIME_ROOT="$RUNTIME_ROOT" \

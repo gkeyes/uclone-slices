@@ -10,3 +10,4 @@ local.properties
 *.p12
 *.pfx
 outputs/
+__pycache__/

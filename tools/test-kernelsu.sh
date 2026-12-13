@@ -27,6 +27,8 @@ grep -F 'kill -9 "$PID"' "$SERVICE" >/dev/null
 grep -F '/system/bin/nsenter -t 1 -m --' "$SERVICE" >/dev/null
 grep -F '"$MODDIR/bin/ucloned"' "$SERVICE" >/dev/null
 grep -F 'mv -f "$LOG_FILE" "$LOG_FILE.1"' "$SERVICE" >/dev/null
+grep -F 'ucloned upgrade replaced anchor build=' "$SERVICE" >/dev/null
+grep -F 'runtime namespace anchor could not be started; a reboot is required' "$ROOT/kernelsu/runtime-entry.sh" >/dev/null
 if grep -E 'package|mount|disable|enable|reconcile|rescue' "$SERVICE" >/dev/null; then
     exit 1
 fi

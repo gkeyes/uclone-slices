@@ -1,3 +1,11 @@
+# v0.3.18：模块更新后无需整机重启恢复 Runtime
+
+1. 成对覆盖安装 Manager / KernelSU `0.3.18` / 37（先不整机重启），在 Manager 运行环境页点「重启 Runtime」：Runtime 应重新连上并显示 `0.3.18`，`ucloned.log` 出现 `ucloned upgrade replaced anchor build=0.3.17 with 0.3.18`，不再只有一行 `ucloned start` 后无 socket。
+2. 重启手机并解锁 `user0`（Vector 的系统框架 Hook 需要重启后才加载 0.3.18 APK 代码）：运行环境页仍显示 `0.3.18`，且启动前切换已就绪。
+3. Chrome 回归：Base 启动与任一非 Base 分账号切换正常；`ucloned.log` 不出现 `did not observe the requested CE/DE view` 或 `containment failed`，native 进程豁免记录正常。
+4. 回归另一个受管 App 的启动、切换和备份恢复。
+5. 主机测试：`tools/test-native-namespaces.sh` 覆盖「同 boot 同 build 丢失命名空间必须失败关闭」与「记录来自另一 build 时允许重建」；`tools/test-kernelsu.sh` 覆盖 `service.sh` 的升级清理标记与 `runtime-entry.sh` 的失败日志。
+
 # v0.3.17：Android 17 native App zygote 启动修复（Chrome 158+）
 
 1. 使用同一提交产出的 Manager / KernelSU 模块（`0.3.17` / 36，成对覆盖安装）覆盖安装，重启解锁后在运行环境页确认 Runtime 版本 `0.3.17`；只用测试 App 与可丢弃的测试账号。
