@@ -257,3 +257,12 @@
 | 启动校验、延迟 Application 绑定校验与强停把「init namespace + `native_app_zygote`/`isolated_app` 域」的进程视为无账号数据视图进程，不再要求 CE/DE 视图 | 真机 Chrome 158 / Android 17 启动失败：系统 `zygote_next` 派生的 native 进程没有 CE/DE 视图（AOSP 17 `NativeZygoteProcess`），SELinux `native_app_zygote.te` 禁止其访问 App 私有数据 | 真机 Chrome base 启动、主机回归 |
 | 强停后先等 2 秒 AMS 的 AppZygote 清理，再 Root `kill -9` 停止残留 | AMS 对 AppZygote 的清理异步；native zygote 未单独设定进程组时 `killProcessGroup` 可能漏杀 | 主机回归；非 Base 真实切换待真机验收 |
 | `was_running` 只统计数据视图进程 | native 残留不应触发「失败后重新打开」 | `launch_verifies_data_processes_and_accepts_native_zygote_processes` |
+
+## v0.3.18：模块升级后的 namespace anchor 重建
+
+| 设置 | 来源 | 验证 |
+|---|---|---|
+| Manager / KernelSU / crate / wire `0.3.18`，versionCode 37 | Manager 与 Runtime 版本须一致 | 版本对齐、共享 fixture |
+| `uclone-namespace-anchor --start` 只在「同一 boot 且记录 build 等于当前 build」时失败关闭；记录来自其他 build 时按模块升级允许重建 | 真机 0.3.17 升级后只点「重启 Runtime」：anchor 记录仍是旧 build，新 anchor 拒绝重建，`ucloned` 静默退出、Manager 显示未连接 | 真机、`tools/test-native-namespaces.sh` |
+| `service.sh` 启动前停止上一 build 的 anchor 残留进程、替换旧记录，并写入 `ucloned upgrade replaced anchor build=… with …` | 让模块升级路径无需整机重启即可恢复；同 build 记录仍保持失败关闭 | `tools/test-kernelsu.sh`、真机 |
+| `runtime-entry.sh` 在 anchor 无法重建时把「需要重启」写入 `ucloned.log` | 原先静默 `exit 1`，Manager 只能看到未连接 | 脚本检查 |
