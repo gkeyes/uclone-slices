@@ -243,6 +243,19 @@ def main():
     os.waitpid(int(anchor_pid), 0)
     assert execute([ANCHOR, "--check"])[0] != 0
     assert execute([ANCHOR, "--start"], runtime_slot="slot-2")[0] != 0
+    # A record left by another module build is a module upgrade: the Runtime was
+    # stopped for it, so a fresh anchor is allowed. The same-build record above
+    # must keep failing closed.
+    record = RUNTIME + "/namespace-anchor"
+    fields = read(record).split()
+    assert len(fields) == 5 and fields[0] == "namespace-test", fields
+    with open(record, "w") as stream:
+        stream.write("previous-build " + " ".join(fields[1:]) + "\n")
+    assert execute([ANCHOR, "--start"], runtime_slot="slot-2")[0] == 0
+    status, upgraded_pid = execute([ANCHOR, "--check"])
+    assert status == 0 and upgraded_pid.isdigit()
+    os.kill(int(upgraded_pid), signal.SIGTERM)
+    os.waitpid(int(upgraded_pid), 0)
     assert read("/proc/1/mountinfo") == init_mounts, "later verification escaped into init"
     assert read(f"/proc/{sibling[0]}/mountinfo") == sibling_mounts
     stop(first)

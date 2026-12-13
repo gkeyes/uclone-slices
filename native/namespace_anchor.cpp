@@ -111,10 +111,11 @@ bool start_anchor() {
     return record && record->ns == self;
   }
   auto previous = read_record();
-  if (previous && previous->boot == boot_id()) {
-    // The last namespace disappeared in this boot. Do not reconstruct a maintenance
-    // or account view from an unrelated namespace. Its numeric inode can be reused,
-    // so equality with a newly created namespace does not prove continuity.
+  // A record from another module build is a completed module upgrade: the old Runtime
+  // was stopped for that upgrade, so a fresh init-derived namespace is the documented
+  // replacement view, not an unrelated one. Losing a same-build namespace inside one
+  // boot still fails closed because it cannot be reconstructed safely.
+  if (previous && previous->boot == boot_id() && previous->build == UCLONE_BUILD_ID) {
     return false;
   }
   int ready[2];
