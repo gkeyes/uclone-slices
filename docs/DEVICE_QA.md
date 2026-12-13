@@ -1,6 +1,6 @@
-# Android 17 native App zygote（Chrome 158+）候选修复
+# v0.3.17：Android 17 native App zygote 启动修复（Chrome 158+）
 
-1. 使用同一提交产出的 Manager / KernelSU 模块覆盖安装，重启解锁后在运行环境页确认 Runtime 版本；只用测试 App 与可丢弃的测试账号。
+1. 使用同一提交产出的 Manager / KernelSU 模块（`0.3.17` / 36，成对覆盖安装）覆盖安装，重启解锁后在运行环境页确认 Runtime 版本 `0.3.17`；只用测试 App 与可丢弃的测试账号。
 2. 管理 Chrome，切到任一非 Base 分账号，再从桌面图标、最近任务和分享入口各打开一次：
    - Chrome 正常进入所选账号，不出现只剩启动图或立即退出。
    - `ucloned.log` 不再出现 `step=launch_target` / `step=retry_launch` 的 `did not observe the requested CE/DE view`，也不出现 `containment failed: force-stopped package still has 1 process(es)`。

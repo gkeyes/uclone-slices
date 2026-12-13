@@ -1,7 +1,7 @@
 id=uclone-slices-v2
 name=UClone Slices
-version=0.3.16
-versionCode=35
-runtimeBuildId=0.3.16
+version=0.3.17
+versionCode=36
+runtimeBuildId=0.3.17
 author=gkeyes
 description=UClone Slices runtime
