@@ -248,3 +248,12 @@
 | Manager / KernelSU / crate / wire `0.3.16`，versionCode 35 | Manager 与 Runtime 版本须一致 | 版本对齐、共享 fixture |
 | Hook 把被替换的启动（固定到解析出的组件，去掉 selector、URI 授权与结果转发旗标）放进准备页 intent 的 `LAUNCH_ORIGINAL` | 审计 M-P2-1 / N4：准备页原先只打开首页，分享、深层链接、通知内容丢失；拥有者 10-24 只批准第一步 | 真机验收 |
 | 准备页只在原启动的包等于 Runtime 准备好的包时重新打开它，失败（例如 App 不对外开放的画面）再退回首页 | 防止借准备页启动其他 App | `OriginalLaunchTest` |
+
+## v0.3.17：Android 17 native App zygote 启动修复
+
+| 设置 | 来源 | 验证 |
+|---|---|---|
+| Manager / KernelSU / crate / wire `0.3.17`，versionCode 36 | Manager 与 Runtime 版本须一致 | 版本对齐、共享 fixture |
+| 启动校验、延迟 Application 绑定校验与强停把「init namespace + `native_app_zygote`/`isolated_app` 域」的进程视为无账号数据视图进程，不再要求 CE/DE 视图 | 真机 Chrome 158 / Android 17 启动失败：系统 `zygote_next` 派生的 native 进程没有 CE/DE 视图（AOSP 17 `NativeZygoteProcess`），SELinux `native_app_zygote.te` 禁止其访问 App 私有数据 | 真机 Chrome base 启动、主机回归 |
+| 强停后先等 2 秒 AMS 的 AppZygote 清理，再 Root `kill -9` 停止残留 | AMS 对 AppZygote 的清理异步；native zygote 未单独设定进程组时 `killProcessGroup` 可能漏杀 | 主机回归；非 Base 真实切换待真机验收 |
+| `was_running` 只统计数据视图进程 | native 残留不应触发「失败后重新打开」 | `launch_verifies_data_processes_and_accepts_native_zygote_processes` |

@@ -69,9 +69,9 @@ android {
         applicationId = "com.uclone.slices.v2"
         minSdk = 29
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.3.16"
-        buildConfigField("String", "RUNTIME_PROTOCOL_BUILD_ID", "\"0.3.16\"")
+        versionCode = 36
+        versionName = "0.3.17"
+        buildConfigField("String", "RUNTIME_PROTOCOL_BUILD_ID", "\"0.3.17\"")
         buildConfigField("String", "ARCHIVE_HELPER_SHA256", "\"$archiveHelperChecksum\"")
     }
 

@@ -1,3 +1,15 @@
+# v0.3.17：Android 17 native App zygote 启动修复（Chrome 158+）
+
+1. 使用同一提交产出的 Manager / KernelSU 模块（`0.3.17` / 36，成对覆盖安装）覆盖安装，重启解锁后在运行环境页确认 Runtime 版本 `0.3.17`；只用测试 App 与可丢弃的测试账号。
+2. 管理 Chrome，切到任一非 Base 分账号，再从桌面图标、最近任务和分享入口各打开一次：
+   - Chrome 正常进入所选账号，不出现只剩启动图或立即退出。
+   - `ucloned.log` 不再出现 `step=launch_target` / `step=retry_launch` 的 `did not observe the requested CE/DE view`，也不出现 `containment failed: force-stopped package still has 1 process(es)`。
+   - 日志中应出现与 native 进程数量相当的 `process view native: pid=...`；这是豁免记录，不是失败。
+3. 切回 Base 后再次打开 Chrome，确认登录态按账号切换；按 Home 后从最近任务返回仍停留在当前账号。
+4. 切换完成后执行 `ps -A | grep -E "chrome_zygote_native|NativeOnlySandboxed"`：系统清理完成（通常 1–2 秒）后不应长期残留；残留会被 Runtime 的 `op=force_stop step=native_stop` 兜底停止。
+5. 回归另一个受管 App（小红书或抖音）的启动、切换和备份恢复，确认没有因本次改动改变数据视图校验。
+6. 主机测试：`cargo test --workspace --all-targets --locked` 覆盖 native 进程分类、启动校验跳过、强停等待与兜底；两个超深路径用例在部分文件系统上会因 `File name too long` 失败，属环境限制。
+
 # v0.3.16：依赖升级发布验收
 
 请记录候选包的完整提交、设备型号与 Android API、Manager/KernelSU 版本，以及每项结果。主机测试和真机结果分别记录；只用测试 App 与可丢弃的测试账号。

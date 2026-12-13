@@ -1463,3 +1463,138 @@ fn force_stop_still_fails_for_an_installed_package_it_cannot_manage() {
         );
     }
 }
+
+fn write_init_mount_namespace(proc_root: &Path, namespace: &str) {
+    fs::create_dir_all(proc_root.join("1/ns")).unwrap();
+    std::os::unix::fs::symlink(namespace, proc_root.join("1/ns/mnt")).unwrap();
+}
+
+fn write_native_process_identity(process: &Path, namespace: &str) {
+    fs::create_dir_all(process.join("ns")).unwrap();
+    fs::create_dir_all(process.join("attr")).unwrap();
+    let mut fields = ["0"; 20];
+    fields[0] = "S";
+    fields[1] = "1";
+    fields[19] = "777";
+    fs::write(
+        process.join("stat"),
+        format!("456 (app) {}", fields.join(" ")),
+    )
+    .unwrap();
+    fs::write(
+        process.join("status"),
+        "Name:\tapp\nUid:\t10123\t10123\t10123\t10123\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(namespace, process.join("ns/mnt")).unwrap();
+    fs::write(
+        process.join("attr/current"),
+        "u:r:native_app_zygote:s0:c512,c768\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn launch_verifies_data_processes_and_accepts_native_zygote_processes() {
+    let root = tempfile::tempdir().unwrap();
+    let package = PackageName::new("com.example.app").unwrap();
+    let slot = SlotId::numbered(3);
+    let proc_root = root.path().join("proc");
+    write_init_mount_namespace(&proc_root, "mnt:[init]");
+    let data = proc_root.join("123");
+    fs::create_dir_all(&data).unwrap();
+    write_process_identity(&data);
+    fs::write(
+        data.join("status"),
+        "Name:\tapp\nUid:\t10123\t10123\t10123\t10123\n",
+    )
+    .unwrap();
+    let native = proc_root.join("456");
+    fs::create_dir_all(&native).unwrap();
+    write_native_process_identity(&native, "mnt:[init]");
+    let commands = Rc::new(RefCell::new(Vec::new()));
+    let runner = RecordingRunner {
+        outputs: VecDeque::from([
+            output(format!("{package}/.MainActivity\n")),
+            output("Status: ok\n"),
+            output(format!("package:{package} uid:10123\n")),
+            output(""),
+        ]),
+        commands: Rc::clone(&commands),
+    };
+    let (mut android, recorded) = system_with_runner(root.path(), runner);
+
+    android.launch_verified(&package, &slot).unwrap();
+
+    let checks: Vec<_> = recorded
+        .borrow()
+        .iter()
+        .filter(|(program, _)| program == PROCESS_VIEW_WORKER)
+        .map(|(_, arguments)| arguments.clone())
+        .collect();
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0][0], "123");
+}
+
+#[derive(Debug)]
+struct NativeStopRunner {
+    commands: RecordedCommands,
+    process: PathBuf,
+    package: PackageName,
+}
+
+impl CommandRunner for NativeStopRunner {
+    fn run(&mut self, program: &str, arguments: &[&str]) -> Result<CommandOutput, AdapterError> {
+        self.commands.borrow_mut().push((
+            program.to_owned(),
+            arguments.iter().map(|value| (*value).to_owned()).collect(),
+        ));
+        if program == "/system/bin/cmd" {
+            return Ok(output(format!("package:{} uid:10123\n", self.package)));
+        }
+        if program == "/system/bin/kill" {
+            fs::remove_dir_all(&self.process)
+                .map_err(|error| AdapterError::new(error.to_string()))?;
+            return Ok(output(""));
+        }
+        Ok(output(""))
+    }
+}
+
+#[test]
+fn force_stop_waits_for_native_zygote_cleanup_then_kills_the_remainder() {
+    let root = tempfile::tempdir().unwrap();
+    let package = PackageName::new("com.example.app").unwrap();
+    let proc_root = root.path().join("proc");
+    write_init_mount_namespace(&proc_root, "mnt:[init]");
+    let native = proc_root.join("456");
+    fs::create_dir_all(&native).unwrap();
+    write_native_process_identity(&native, "mnt:[init]");
+    let commands = Rc::new(RefCell::new(Vec::new()));
+    let runner = NativeStopRunner {
+        commands: Rc::clone(&commands),
+        process: native.clone(),
+        package: package.clone(),
+    };
+    let mut android = SystemAndroidOps {
+        build_id: "test".to_owned(),
+        ce_slots_root: root.path().join("slots-ce"),
+        de_slots_root: root.path().join("slots-de"),
+        canonical_ce_root: root.path().join("canonical-ce"),
+        canonical_de_root: root.path().join("canonical-de"),
+        mountinfo: root.path().join("mountinfo"),
+        proc_root,
+        runner: Box::new(runner),
+        package_rows: None,
+        launchers: BTreeMap::new(),
+        launch_gate: None,
+        runtime_root: PathBuf::new(),
+    };
+
+    android.force_stop(&package).unwrap();
+
+    assert!(!native.exists());
+    assert!(commands.borrow().iter().any(|(program, arguments)| {
+        program == "/system/bin/kill" && arguments == &["-9".to_owned(), "456".to_owned()]
+    }));
+}

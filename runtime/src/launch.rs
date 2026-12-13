@@ -721,6 +721,23 @@ impl LaunchGate {
         if process.started != started || process.uid != uid {
             return Err(refused("process changed"));
         }
+        if is_no_data_process(Path::new("/proc"), &process)? {
+            // A native App process gets no CE/DE view because its namespace cannot
+            // carry one; the system gate still needs the verified start before it
+            // resumes the Application binding, so publish that record and stop.
+            eprintln!("process view native: pid={pid}");
+            let record = ProcessRecord {
+                pid,
+                uid,
+                started,
+                package: package.as_str().to_owned(),
+                package_uid: aggregate.identity().uid(),
+                slot: slot.to_owned(),
+                namespace: process.namespace.clone(),
+                verified: true,
+            };
+            return self.commit_process(record);
+        }
         let inherited = validate_process_family(&self.root, &aggregate, &process)?;
         let mut record = ProcessRecord {
             pid,
@@ -778,6 +795,12 @@ impl LaunchGate {
             return Err(refused("account or process changed during specialization"));
         }
         record.verified = true;
+        self.commit_process(record)
+    }
+
+    /// Publishes one verified process record and waits for the system subscription to
+    /// acknowledge the revision that carries it.
+    fn commit_process(&self, record: ProcessRecord) -> io::Result<()> {
         save_process_record(&self.root, &record)?;
         self.refresh()?;
         let (connection, revision) = {
@@ -787,7 +810,7 @@ impl LaunchGate {
                 .as_ref()
                 .ok_or_else(|| refused("system support disconnected"))?
                 .id;
-            state.processes.insert(pid, record);
+            state.processes.insert(record.pid, record);
             (connection, state.revision + 1)
         };
         self.publish()?;
@@ -1050,6 +1073,30 @@ impl ProcessIdentity {
             namespace,
         })
     }
+}
+
+/// Android 17 can start an App's native processes from the platform `zygote_next`
+/// daemon (`NativeZygoteProcess`). Those processes run in init's mount namespace and
+/// the platform SELinux policy (`native_app_zygote`, `isolated_app`) forbids them from
+/// reading App private data. No CE/DE view can be installed for that namespace, so
+/// they are kept outside the account view contract instead of failing the launch.
+///
+/// Every other process, including a process in init's namespace with any data-capable
+/// domain, stays on the fail-closed view verification path.
+pub(crate) fn is_no_data_process(proc_root: &Path, process: &ProcessIdentity) -> io::Result<bool> {
+    let init = match fs::read_link(proc_root.join("1/ns/mnt")) {
+        Ok(link) => link.to_string_lossy().into_owned(),
+        // A missing init namespace cannot prove that a process is a native App
+        // process, so the caller keeps requiring the account view.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    if process.namespace != init {
+        return Ok(false);
+    }
+    let domain = fs::read_to_string(proc_root.join(process.pid.to_string()).join("attr/current"))?;
+    let domain = domain.trim_end_matches(['\0', '\n', ' ']);
+    Ok(domain.starts_with("u:r:native_app_zygote:") || domain.starts_with("u:r:isolated_app:"))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
