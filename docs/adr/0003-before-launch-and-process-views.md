@@ -73,3 +73,21 @@
 同一手机的 App namespace 中还确认 `/data/user/0` 是指向 `/data/data` 的符号链接。启动后仅按 canonical 字符串匹配 mountinfo 会误判正确视图。现在 Runtime 对整个 UID 及已跟踪子进程组调用 worker 的只读校验模式，进入目标 namespace 和 root 后核对每个已存在别名的 inode/device；调用前后验证 PID、UID、开始时间和 namespace 身份，真正的 CE/DE 混合、不可读身份和退出仍失败关闭。Runtime 自身的重复挂载检测保持严格。
 
 账号列表的修复前回归构建：[失败后账号不得消失](https://github.com/gkeyes/uclone-slices/actions/runs/39814438319)。
+
+## Android 17 native App zygote（候选修复，2026-12-13）
+
+真机（Xiaomi lhasa，Android 17 / API 37，Chrome 158.0.8127.107）日志与只读检测确认了一类新的 App 进程：
+
+- 系统新增 `zygote_next`（`/system/bin/zygote_next --species android-native-app`，init service，运行在 init 的 mount namespace）。`NativeZygoteProcess` 通过它启动 App 的 native 进程；`android:useAppZygote` + `android:isolatedProcess` + `android:nativeService` 的 Service 会走 `AppZygote`/`ProcessList` 的 native 分支，子 zygote 名为 `<进程名>_zygote_native`，UID 为宿主 App UID，SELinux 域为 `native_app_zygote`；其孙进程位于 App 的 isolated UID 区间并使用 `isolated_app` 域。
+- 17 的 native spawn 参数丢弃了 `mountExternal` / `appDataDir` / `mountNamespace` 一类挂载参数（`NativeZygoteProcess` 头注释 TODO b/442732151；Rust zygote `server.rs` 的 spawn 路径没有 `unshare`/`setns`/`CLONE_NEWNS`），所以这些进程在 init 的 mount namespace 中，永远没有 `/data/user/0/<包名>` 视图。`system/sepolicy/private/native_app_zygote.te` 同时 `neverallow` 该域访问 `app_data_file`，只允许读 APK，并只允许 `dyntransition` 到 `isolated_app`，因此其子进程也不能读取 App 私有数据。
+- 0.3.16 的 launch 校验把 App UID 下的所有进程都当成账号数据进程，对上述进程调用 process-view worker 时在 `identity` 阶段因 namespace 为 init 而拒绝；`am force-stop` 对 child zygote 的清理异步或有延迟，containment 又把它算作残留进程，于是 Chrome 无法完成切换，日志为 `did not observe the requested CE/DE view ... process view refused at identity (0); containment failed: force-stopped package still has 1 process(es)`。延迟校验（系统 Hook 的 `verify`）也会以 `process does not own a data namespace` 拒绝这些进程。
+
+决定：
+
+1. 仅当进程同时满足「mount namespace 等于 init」且「SELinux 域为 `native_app_zygote` 或 `isolated_app`」时，归类为无数据视图进程；任何其他 init-namespace 进程（包括使用可访问 App 数据的安全域的进程）仍失败关闭。分类失败按数据进程处理，继续安装/校验视图。
+2. 启动校验遍历 App 进程时跳过这一类；但仍要求至少一个真正的数据进程通过 CE/DE 视图校验，否则整次启动失败（不放松账号隔离）。
+3. 延迟校验对这类进程发布 `verified` 进程记录（不运行 mount worker），让系统 Hook 恢复其 Application 绑定；记录保持现有 wire 字段，不新增协议字段。
+4. force-stop 后先给系统 zygote 清理留 2 秒观察窗口；仍存在的这类进程由 Root `kill -9` 兜底，再按要求确认 UID 无数据进程。`was_running` 只统计数据视图进程，避免 native 残留误触发「失败后重新打开」。
+5. 这是 Android 17 native zygote 的设计边界，不等待官方为双开提供挂载参数；enrollment 级静态识别（`nativeService` / `useAppZygote` / `zygotePreloadNative*`）可作为后续诊断增强。
+
+验证：主机测试覆盖分类边界（data-capable 域不豁免）、启动校验跳过 native、强停等待+兜底；真机验收步骤见 `docs/DEVICE_QA.md`。仍需在真机确认 AMS 的异步 zygote 清理与 Root 兜底的交互不会留下记账悬空，以及 Chrome 的 javaless renderer（`NativeOnlySandboxedProcessService`）在切换账号后正常渲染。

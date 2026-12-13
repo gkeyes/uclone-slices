@@ -19,6 +19,7 @@ UClone Slices 是一款适用于 Root Android / KernelSU 设备的多账号空�
 - 切换、备份和恢复时会自动停止并校验 App，避免账号数据混用。
 - App 升降级和设备重启后保留账号配置，并可选择重启后自动打开 App。
 - 备份只保存账号所需的私有数据，不包含 APK、缓存、媒体和外部存储文件。
+- Android 17 的 native App zygote：Chrome 等 App 可由系统 `zygote_next` 派生 `native_app_zygote` / `isolated_app` 进程（`<进程名>_zygote_native`）。这些进程运行在 init 的 mount namespace 中，平台 SELinux 策略禁止它们读取 App 私有数据；UClone 不向它们安装 CE/DE 视图，启动校验把它们视为无数据视图进程，切换账号时先等待系统的 zygote 清理，再以 Root 兜底停止。任何处于 init namespace 但使用可访问 App 数据的安全域的进程仍按失败关闭处理。
 - 隔离范围：每个分空间只隔离 App 的内部私有数据（CE 与 DE，即 `/data/user/0/<包名>` 和 `/data/user_de/0/<包名>`）。以下状态等所有分空间共用：外部存储中的 App 目录（`Android/data`、`Android/media`、OBB）、公共媒体与下载文件、Android Keystore 密钥、AccountManager 账号、JobScheduler 任务、推送（FCM）令牌、ANDROID_ID、运行时权限与 AppOps、通知设置。一个分空间写入外部存储的文件在其他分空间可见；App 若在某个分空间重建 Keystore 密钥，其他分空间用旧密钥加密的数据可能无法解密，需要重新登录。
 
 ## 运行条件

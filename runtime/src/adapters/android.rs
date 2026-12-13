@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::launch::{LaunchGate, PROCESS_VIEW_WORKER, ProcessIdentity, tracked_processes};
+use crate::launch::{
+    LaunchGate, PROCESS_VIEW_WORKER, ProcessIdentity, is_no_data_process, tracked_processes,
+};
 use crate::layout;
 use crate::model::{
     AccountIoToken, Capabilities, ObservedView, PackageEnabledState, PackageIdentity,
@@ -261,12 +263,44 @@ impl SystemAndroidOps {
         Ok(processes)
     }
 
-    fn running_uids(&self) -> Result<HashSet<u32>, AdapterError> {
-        Ok(self
-            .process_uids()?
-            .into_iter()
-            .map(|(_process, uid)| uid)
-            .collect())
+    /// The package's processes that must hold the account CE/DE view. Android 17
+    /// native zygote processes cannot carry that view and are excluded.
+    fn data_processes(&self, uid: u32) -> Result<Vec<PathBuf>, AdapterError> {
+        let mut data = Vec::new();
+        for process in self.package_processes(uid)? {
+            let identity = match ProcessIdentity::read_from(&process) {
+                Ok(identity) => identity,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(AdapterError::new(error.to_string())),
+            };
+            if !is_no_data_process(&self.proc_root, &identity)
+                .map_err(|error| AdapterError::new(error.to_string()))?
+            {
+                data.push(process);
+            }
+        }
+        Ok(data)
+    }
+
+    /// Running UIDs out of the ones the caller is about to list. Only processes that
+    /// could carry the account view count as running; an unreadable process stays
+    /// counted, never the reverse.
+    fn running_data_uids(&self, candidates: &HashSet<u32>) -> Result<HashSet<u32>, AdapterError> {
+        let mut uids = HashSet::new();
+        for (process, uid) in self.process_uids()? {
+            if !candidates.contains(&uid) {
+                continue;
+            }
+            let no_data = match ProcessIdentity::read_from(&process) {
+                Ok(identity) => is_no_data_process(&self.proc_root, &identity).unwrap_or(false),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => false,
+            };
+            if !no_data {
+                uids.insert(uid);
+            }
+        }
+        Ok(uids)
     }
 
     fn apk_path(&mut self, package: &PackageName) -> Result<PathBuf, AdapterError> {
@@ -383,6 +417,43 @@ impl SystemAndroidOps {
         )
     }
 
+    /// Android 17 native zygote processes have no account view to verify and are not
+    /// always removed synchronously by ActivityManager's force-stop. Give that cleanup
+    /// a short grace period, then stop what remains so the UID can be confirmed stopped.
+    fn stop_no_data_processes(&mut self, uid: u32) -> Result<(), AdapterError> {
+        const GRACE: Duration = Duration::from_secs(2);
+        const POLL: Duration = Duration::from_millis(20);
+        let deadline = Instant::now() + GRACE;
+        loop {
+            let mut survivors = Vec::new();
+            for process in self.package_processes(uid)? {
+                let identity = match ProcessIdentity::read_from(&process) {
+                    Ok(identity) => identity,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(AdapterError::new(error.to_string())),
+                };
+                if is_no_data_process(&self.proc_root, &identity)
+                    .map_err(|error| AdapterError::new(error.to_string()))?
+                {
+                    survivors.push(identity.pid);
+                }
+            }
+            if survivors.is_empty() {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                for pid in survivors {
+                    let pid_text = pid.to_string();
+                    if self.run("/system/bin/kill", &["-9", &pid_text])?.success {
+                        eprintln!("op=force_stop step=native_stop pid={pid_text}");
+                    }
+                }
+                return Ok(());
+            }
+            thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
+        }
+    }
+
     fn request_force_stop(&mut self, package: &PackageName) -> Result<(), AdapterError> {
         self.required(
             "/system/bin/am",
@@ -403,6 +474,7 @@ impl SystemAndroidOps {
 
         loop {
             self.request_force_stop(package)?;
+            self.stop_no_data_processes(uid)?;
             force_stop_attempts += 1;
             let mut empty_since = None;
 
@@ -583,7 +655,7 @@ impl AndroidOps for SystemAndroidOps {
         let identity = self.package_identity(package, uid, &apk_path)?;
         Ok(PackageInspection {
             identity,
-            was_running: !self.package_processes(uid)?.is_empty(),
+            was_running: !self.data_processes(uid)?.is_empty(),
         })
     }
 
@@ -594,10 +666,10 @@ impl AndroidOps for SystemAndroidOps {
         if packages.is_empty() {
             return Vec::new();
         }
-        let shared = self
-            .package_rows()
-            .map(<[_]>::to_vec)
-            .and_then(|rows| Ok((rows, self.running_uids()?)));
+        let shared = self.package_rows().map(<[_]>::to_vec).and_then(|rows| {
+            let candidates = rows.iter().map(|(_package, uid)| *uid).collect();
+            Ok((rows, self.running_data_uids(&candidates)?))
+        });
         let (rows, running_uids) = match shared {
             Ok(shared) => shared,
             Err(error) => {
@@ -640,6 +712,7 @@ impl AndroidOps for SystemAndroidOps {
             return Ok(());
         };
         requested?;
+        self.stop_no_data_processes(uid)?;
         self.confirm_package_processes_stopped(uid)
     }
 
@@ -792,6 +865,13 @@ impl AndroidOps for SystemAndroidOps {
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                     Err(error) => return Err(AdapterError::new(error.to_string())),
                 };
+                if is_no_data_process(&self.proc_root, &identity)
+                    .map_err(|error| AdapterError::new(error.to_string()))?
+                {
+                    // Android 17 native App processes cannot own a CE/DE view; they are
+                    // not account data processes and must not fail the launch.
+                    continue;
+                }
                 // A UID-changing PID reuse cannot opt itself into the isolated path.
                 // Only Root-tracked descendants belong to this package's process group.
                 let isolated = identity.uid != uid;

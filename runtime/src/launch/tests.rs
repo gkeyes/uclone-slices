@@ -408,3 +408,45 @@ fn a_prepare_request_may_carry_the_installed_signer() {
         }
     ));
 }
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn native_app_zygote_processes_are_kept_outside_the_data_view_contract() {
+    let root = tempfile::tempdir().unwrap();
+    let proc_root = root.path().join("proc");
+    fs::create_dir_all(proc_root.join("1/ns")).unwrap();
+    std::os::unix::fs::symlink("mnt:[init]", proc_root.join("1/ns/mnt")).unwrap();
+    let process = proc_root.join("321");
+    fs::create_dir_all(process.join("ns")).unwrap();
+    fs::create_dir_all(process.join("attr")).unwrap();
+    let mut fields = ["0"; 20];
+    fields[0] = "S";
+    fields[1] = "1";
+    fields[19] = "9";
+    fs::write(
+        process.join("stat"),
+        format!("321 (app) {}", fields.join(" ")),
+    )
+    .unwrap();
+    fs::write(process.join("status"), "Uid:\t10123\t10123\t10123\t10123\n").unwrap();
+    std::os::unix::fs::symlink("mnt:[init]", process.join("ns/mnt")).unwrap();
+    fs::write(
+        process.join("attr/current"),
+        "u:r:native_app_zygote:s0:c512,c768\n",
+    )
+    .unwrap();
+    let identity = ProcessIdentity::read_from(&process).unwrap();
+    assert!(is_no_data_process(&proc_root, &identity).unwrap());
+
+    // Init's namespace alone is not enough: a data-capable domain must keep failing.
+    fs::write(process.join("attr/current"), "u:r:untrusted_app_34:s0\n").unwrap();
+    let identity = ProcessIdentity::read_from(&process).unwrap();
+    assert!(!is_no_data_process(&proc_root, &identity).unwrap());
+
+    // An isolated domain outside init's namespace still owns its data namespace.
+    fs::write(process.join("attr/current"), "u:r:isolated_app:s0\n").unwrap();
+    fs::remove_file(process.join("ns/mnt")).unwrap();
+    std::os::unix::fs::symlink("mnt:[2]", process.join("ns/mnt")).unwrap();
+    let identity = ProcessIdentity::read_from(&process).unwrap();
+    assert!(!is_no_data_process(&proc_root, &identity).unwrap());
+}
