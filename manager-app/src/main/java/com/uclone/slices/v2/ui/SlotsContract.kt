@@ -177,6 +177,10 @@ data class SlotsUiState(
     val runtimeLog: String? = null,
     /** Manual home order (package names) as saved; empty means the default order. */
     val homeAppOrder: List<String> = emptyList(),
+    /** Apps (package names) whose home configuration is hidden, as saved in Manager preferences. */
+    val hiddenAppPackages: Set<String> = emptySet(),
+    /** Whether hidden configurations are temporarily shown; in memory only, never persisted. */
+    val hiddenAppsRevealed: Boolean = false,
     /** The order being edited while the home list is in reorder mode; null otherwise. */
     val reorderDraft: List<String>? = null,
 ) {
@@ -210,6 +214,8 @@ sealed interface UiIntent {
     ) : UiIntent
     data class OpenPackage(val packageName: String) : UiIntent
     data class SetConfiguredAccountsExpanded(val expanded: Boolean) : UiIntent
+    data class SetAppHidden(val packageName: String, val hidden: Boolean) : UiIntent
+    data object ToggleHiddenAppsReveal : UiIntent
     data class SetLaunchAfterReboot(
         val packageName: String,
         val enabled: Boolean,

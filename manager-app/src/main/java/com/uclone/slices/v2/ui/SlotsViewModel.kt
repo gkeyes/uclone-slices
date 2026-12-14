@@ -47,6 +47,7 @@ internal class SlotsViewModel(
         SlotsUiState(
             configuredAccountsExpanded = uiPreferences.configuredAccountsExpanded,
             homeAppOrder = uiPreferences.homeAppOrder,
+            hiddenAppPackages = uiPreferences.hiddenAppPackages,
             launchSupported = launchSupported,
         ),
     )
@@ -138,6 +139,8 @@ internal class SlotsViewModel(
                     it.copy(configuredAccountsExpanded = intent.expanded)
                 }
             }
+            is UiIntent.SetAppHidden -> setAppHidden(intent.packageName, intent.hidden)
+            UiIntent.ToggleHiddenAppsReveal -> toggleHiddenAppsReveal()
             is UiIntent.SetLaunchAfterReboot ->
                 setLaunchAfterReboot(intent.packageName, intent.enabled)
             is UiIntent.SetDefaultSlot -> setDefaultSlot(intent.packageName, intent.slotId)
@@ -312,6 +315,38 @@ internal class SlotsViewModel(
         // The catalog loads when the nav host reports the page (destinationChanged), which also
         // covers a page the back stack restores.
         navigateTo(SlotsNavigation.ToAddApps)
+    }
+
+    private fun setAppHidden(packageName: String, hidden: Boolean) {
+        val snapshot = state.value
+        if (snapshot.packages.none { it.packageName == packageName }) return
+        val hiddenApps = if (hidden) {
+            snapshot.hiddenAppPackages + packageName
+        } else {
+            snapshot.hiddenAppPackages - packageName
+        }
+        if (hiddenApps != snapshot.hiddenAppPackages) {
+            uiPreferences.hiddenAppPackages = hiddenApps
+        }
+        mutableState.update { current ->
+            val nextHidden = if (hidden) {
+                current.hiddenAppPackages + packageName
+            } else {
+                current.hiddenAppPackages - packageName
+            }
+            // Hiding an app leaves the temporary reveal mode so it is hidden right away; when
+            // the last hidden app is shown again, the mode has nothing left to reveal.
+            current.copy(
+                hiddenAppPackages = nextHidden,
+                hiddenAppsRevealed = !hidden && current.hiddenAppsRevealed &&
+                    current.copy(hiddenAppPackages = nextHidden).hasHiddenConfiguredApps(),
+            )
+        }
+    }
+
+    private fun toggleHiddenAppsReveal() {
+        if (!state.value.hasHiddenConfiguredApps()) return
+        mutableState.update { it.copy(hiddenAppsRevealed = !it.hiddenAppsRevealed) }
     }
 
     private fun loadAppCatalog() {
@@ -1174,13 +1209,22 @@ internal class SlotsViewModel(
     ) {
         when (reply) {
             RuntimeReply.Ack -> {
+                val hiddenApps = state.value.hiddenAppPackages - packageName
+                if (hiddenApps != state.value.hiddenAppPackages) {
+                    uiPreferences.hiddenAppPackages = hiddenApps
+                }
                 var removedSelected = false
                 mutableState.update { current ->
                     removedSelected = current.selected?.packageName == packageName
+                    val remainingPackages = current.packages.filterNot {
+                        it.packageName == packageName
+                    }
+                    val remainingHidden = current.hiddenAppPackages - packageName
                     current.copy(
-                        packages = current.packages.filterNot {
-                            it.packageName == packageName
-                        },
+                        packages = remainingPackages,
+                        hiddenAppPackages = remainingHidden,
+                        hiddenAppsRevealed = current.hiddenAppsRevealed &&
+                            remainingPackages.any { it.packageName in remainingHidden },
                         selected = if (removedSelected) null else current.selected,
                         posted = post(UiNotice.AppUnenrolled(appLabel)),
                         registrationRecovery = null,

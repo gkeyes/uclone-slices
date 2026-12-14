@@ -3,6 +3,7 @@ package com.uclone.slices.v2.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -317,19 +318,34 @@ internal fun TopBarIconButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     tint: Color = Accent,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
+    val click = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            enabled = enabled,
+            role = Role.Button,
+            onLongClickLabel = onLongClickLabel,
+            interactionSource = null,
+            indication = null,
+            onLongClick = onLongClick,
+            onClick = onClick,
+        )
+    } else {
+        Modifier.clickable(
+            enabled = enabled,
+            role = Role.Button,
+            interactionSource = null,
+            indication = null,
+            onClick = onClick,
+        )
+    }
     Box(
         modifier = Modifier
             .size(Space.glassButton)
             .pressFeedback(enabled, Motion.PressedScale, CircleShape)
             .clip(CircleShape)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = null,
-                indication = null,
-                onClick = onClick,
-            )
+            .then(click)
             .graphicsLayer { alpha = if (enabled) 1f else TextAlpha.Disabled },
         contentAlignment = Alignment.Center,
     ) {

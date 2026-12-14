@@ -37,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -61,11 +63,25 @@ internal fun AppListScreen(
     }
     // Manual home order: kept and saved by the view model, which also holds the draft while
     // the list is being reordered.
-    val managedApps = remember(state.installedApps, state.packages, state.homeAppOrder, query) {
+    val managedApps = remember(
+        state.installedApps,
+        state.packages,
+        state.homeAppOrder,
+        state.hiddenAppPackages,
+        state.hiddenAppsRevealed,
+        query,
+    ) {
         state.orderedManagedApps(query)
     }
     val reordering = state.reordering
-    val draftKeys = remember(state.reorderDraft, state.installedApps, state.packages, state.homeAppOrder) {
+    val draftKeys = remember(
+        state.reorderDraft,
+        state.installedApps,
+        state.packages,
+        state.homeAppOrder,
+        state.hiddenAppPackages,
+        state.hiddenAppsRevealed,
+    ) {
         state.reorderKeys()
     }
     val appByName = remember(managedApps) { managedApps.associateBy(InstalledApp::packageName) }
@@ -246,6 +262,7 @@ internal fun AppListScreen(
                         ManagedAppCard(
                             app = app,
                             snapshot = snapshot,
+                            hidden = app.packageName in state.hiddenAppPackages,
                             enabled = enabled,
                             operationsEnabled = operationsEnabled,
                             recoveryEnabled = !state.busy && state.recoveryAllowed,
@@ -286,6 +303,7 @@ private fun RowScope.HomeActions(
     onReorder: () -> Unit,
     onIntent: (UiIntent) -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     TopBarIconButton(
         painter = painterResource(R.drawable.ic_search),
         contentDescription = stringResource(R.string.search),
@@ -323,6 +341,11 @@ private fun RowScope.HomeActions(
             contentDescription = stringResource(R.string.refresh),
             onClick = { onIntent(UiIntent.Refresh) },
             enabled = !state.busy,
+            onLongClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onIntent(UiIntent.ToggleHiddenAppsReveal)
+            },
+            onLongClickLabel = stringResource(R.string.hidden_apps_toggle_action),
         )
     }
 }
@@ -398,6 +421,7 @@ private fun ExpandToggle(expanded: Boolean, onToggle: () -> Unit) {
 private fun ManagedAppCard(
     app: InstalledApp,
     snapshot: PackageSnapshot,
+    hidden: Boolean,
     enabled: Boolean,
     operationsEnabled: Boolean,
     recoveryEnabled: Boolean,
@@ -476,6 +500,13 @@ private fun ManagedAppCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                if (hidden) {
+                    StatusChip(
+                        text = stringResource(R.string.hidden_app_badge),
+                        tone = Tone.Neutral,
+                        modifier = Modifier.padding(top = Space.xxs),
+                    )
                 }
                 if (!ready) {
                     StatusChip(

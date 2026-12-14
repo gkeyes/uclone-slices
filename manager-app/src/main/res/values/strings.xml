@@ -20,6 +20,10 @@
     <string name="search_configured_apps">搜索已配置应用或包名</string>
     <string name="search_available_apps">搜索可配置应用或包名</string>
     <string name="configured_apps">已配置应用</string>
+    <string name="hidden_app_badge">已隐藏</string>
+    <string name="hidden_apps_toggle_action">显示或隐藏已隐藏的应用配置</string>
+    <string name="hide_app_title">在首页隐藏</string>
+    <string name="hide_app_description">开启后首页不显示这个应用的配置。需要时在首页长按刷新按钮临时显示，重新打开管理器后再次隐藏。</string>
     <string name="expand_accounts">展开账号</string>
     <string name="collapse_accounts">收起账号</string>
     <string name="original_space">原始空间</string>
