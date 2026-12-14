@@ -67,7 +67,11 @@ internal fun SlotsUiState.orderedManagedApps(query: String = ""): List<Installed
     HomeOrder.sort(
         buildAppSections(installedApps, packages, query).managed,
         homeAppOrder,
-    ) { it.packageName }
+    ) { it.packageName }.filter { hiddenAppsRevealed || it.packageName !in hiddenAppPackages }
+
+/** True while at least one configured app is hidden. */
+internal fun SlotsUiState.hasHiddenConfiguredApps(): Boolean =
+    packages.any { it.packageName in hiddenAppPackages }
 
 /**
  * The keys shown while reordering: the draft, with apps that disappeared dropped and apps that

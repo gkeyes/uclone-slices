@@ -1376,6 +1376,107 @@ class SlotsViewModelTest {
     }
 
     @Test
+    fun hiddenAppPreferencePersistsButTemporaryRevealDoesNot() {
+        val preferences = MemoryManagerUiPreferences()
+        val first = slotsViewModel(
+            TwoAppsRuntimeClient(),
+            twoAppsSource,
+            Dispatchers.Unconfined,
+            preferences,
+        )
+
+        first.onIntent(UiIntent.SetAppHidden("com.example.app", true))
+        assertEquals(setOf("com.example.app"), first.state.value.hiddenAppPackages)
+        assertEquals(setOf("com.example.app"), preferences.hiddenAppPackages)
+        assertEquals(
+            listOf("com.other.app"),
+            first.state.value.orderedManagedApps().map(InstalledApp::packageName),
+        )
+
+        first.onIntent(UiIntent.ToggleHiddenAppsReveal)
+        assertTrue(first.state.value.hiddenAppsRevealed)
+        assertEquals(
+            listOf("com.example.app", "com.other.app"),
+            first.state.value.orderedManagedApps().map(InstalledApp::packageName),
+        )
+
+        val reopened = slotsViewModel(
+            TwoAppsRuntimeClient(),
+            twoAppsSource,
+            Dispatchers.Unconfined,
+            preferences,
+        )
+        assertEquals(setOf("com.example.app"), reopened.state.value.hiddenAppPackages)
+        assertFalse(reopened.state.value.hiddenAppsRevealed)
+        assertEquals(
+            listOf("com.other.app"),
+            reopened.state.value.orderedManagedApps().map(InstalledApp::packageName),
+        )
+    }
+
+    @Test
+    fun hidingAnotherAppEndsTheTemporaryReveal() {
+        val preferences = MemoryManagerUiPreferences()
+        val viewModel = slotsViewModel(
+            TwoAppsRuntimeClient(),
+            twoAppsSource,
+            Dispatchers.Unconfined,
+            preferences,
+        )
+
+        viewModel.onIntent(UiIntent.ToggleHiddenAppsReveal)
+        assertFalse(viewModel.state.value.hiddenAppsRevealed)
+
+        viewModel.onIntent(UiIntent.SetAppHidden("com.example.app", true))
+        viewModel.onIntent(UiIntent.ToggleHiddenAppsReveal)
+        assertTrue(viewModel.state.value.hiddenAppsRevealed)
+
+        viewModel.onIntent(UiIntent.SetAppHidden("com.other.app", true))
+        assertFalse(viewModel.state.value.hiddenAppsRevealed)
+        assertEquals(emptyList(), viewModel.state.value.orderedManagedApps())
+        assertEquals(
+            setOf("com.example.app", "com.other.app"),
+            preferences.hiddenAppPackages,
+        )
+
+        viewModel.onIntent(UiIntent.SetAppHidden("com.example.app", false))
+        assertEquals(
+            listOf("com.example.app"),
+            viewModel.state.value.orderedManagedApps().map(InstalledApp::packageName),
+        )
+        viewModel.onIntent(UiIntent.ToggleHiddenAppsReveal)
+        viewModel.onIntent(UiIntent.SetAppHidden("com.other.app", false))
+        assertFalse(viewModel.state.value.hiddenAppsRevealed)
+        assertEquals(
+            listOf("com.example.app", "com.other.app"),
+            viewModel.state.value.orderedManagedApps().map(InstalledApp::packageName),
+        )
+    }
+
+    @Test
+    fun unenrollingAppDropsItsHiddenPreference() {
+        val preferences = MemoryManagerUiPreferences()
+        val viewModel = slotsViewModel(
+            TwoAppsRuntimeClient(),
+            twoAppsSource,
+            Dispatchers.Unconfined,
+            preferences,
+        )
+        viewModel.onIntent(UiIntent.SetAppHidden("com.example.app", true))
+
+        viewModel.onIntent(UiIntent.RequestUnenrollApp("com.example.app"))
+        viewModel.onIntent(UiIntent.UnenrollConfirmationChanged(true))
+        viewModel.onIntent(UiIntent.ConfirmUnenrollApp)
+
+        assertEquals(emptySet(), viewModel.state.value.hiddenAppPackages)
+        assertEquals(emptySet(), preferences.hiddenAppPackages)
+        assertEquals(
+            listOf("com.other.app"),
+            viewModel.state.value.orderedManagedApps().map(InstalledApp::packageName),
+        )
+    }
+
+    @Test
     fun reorderingNeedsMoreThanOneApp() {
         val client = FakeRuntimeClient(initialPackages = listOf(packageSnapshot()))
         val viewModel = slotsViewModel(client, appSource, Dispatchers.Unconfined)

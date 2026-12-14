@@ -152,6 +152,18 @@ internal fun PackageDetailScreen(
                     }
                 }
             }
+            item(key = "visibility") {
+                GroupCard(modifier = Modifier.animateItem()) {
+                    SwitchRow(
+                        title = stringResource(R.string.hide_app_title),
+                        checked = packageSnapshot.packageName in state.hiddenAppPackages,
+                        onCheckedChange = { hidden ->
+                            onIntent(UiIntent.SetAppHidden(packageSnapshot.packageName, hidden))
+                        },
+                        summary = stringResource(R.string.hide_app_description),
+                    )
+                }
+            }
             item(key = "other_header") {
                 SectionHeader(
                     text = stringResource(R.string.other_spaces) + " · " + stringResource(
