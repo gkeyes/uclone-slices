@@ -25,7 +25,7 @@ print_path() {
 }
 
 printf '%s\n' '=== UClone Slices Runtime diagnosis ==='
-printf '%s\n' 'script_version=3'
+printf '%s\n' 'script_version=4'
 printf 'uid=%s\n' "$(id -u 2>/dev/null)"
 printf 'date=%s\n' "$(date 2>/dev/null)"
 
@@ -48,6 +48,26 @@ printf 'active_version=%s\n' \
     "$(sed -n 's/^version=//p' "$ACTIVE_MODULE/module.prop" 2>/dev/null)"
 printf 'staged_version=%s\n' \
     "$(sed -n 's/^version=//p' "$STAGED_MODULE/module.prop" 2>/dev/null)"
+# Compare installation generations without printing the identifiers. A staged module
+# is not the module whose service the Manager can restart.
+ACTIVE_INSTALL=$(cat "$ACTIVE_MODULE/install.id" 2>/dev/null)
+install_relation() {
+    if [ -z "$ACTIVE_INSTALL" ] || [ -z "$1" ]; then
+        printf 'unknown'
+    elif [ "$ACTIVE_INSTALL" = "$1" ]; then
+        printf 'same'
+    else
+        printf 'different'
+    fi
+}
+printf 'staged_vs_active_install=%s\n' "$(install_relation "$(cat "$STAGED_MODULE/install.id" 2>/dev/null)")"
+printf 'daemon_vs_active_install=%s\n' "$(install_relation "$(cat "$RUNTIME_ROOT/runtime-install-id" 2>/dev/null)")"
+printf 'anchor_vs_active_install=%s\n' "$(install_relation "$(cut -s -d ' ' -f6 "$RUNTIME_ROOT/namespace-anchor" 2>/dev/null)")"
+ANCHOR_PID=$(cut -s -d ' ' -f3 "$RUNTIME_ROOT/namespace-anchor" 2>/dev/null)
+case "$ANCHOR_PID" in
+    ''|*[!0-9]*) ANCHOR_PID=unknown ;;
+esac
+printf 'anchor_record_pid=%s\n' "$ANCHOR_PID"
 print_path runtime_binary "$RUNTIME_BIN"
 print_path slotctl_binary "$SLOTCTL_BIN"
 
@@ -78,6 +98,26 @@ printf 'init_mount_ns=%s\n' "$(readlink /proc/1/ns/mnt 2>/dev/null)"
 printf 'user0_state=%s\n' \
     "$(cmd activity get-started-user-state 0 2>&1)"
 printf 'boot_completed=%s\n' "$(getprop sys.boot_completed 2>/dev/null)"
+
+# Optional, metadata only. Do not create, move or enumerate any application files.
+# Equal device numbers cannot prove rename will work across mounts or fscrypt policies.
+if [ "$#" = 1 ]; then
+    case "$1" in
+        ''|.*|*..*|*[!a-zA-Z0-9_.]*) printf '%s\n' 'storage_probe=invalid_package' ;;
+        *)
+            printf '%s\n' '--- storage preflight (not a rename test) ---'
+            for domain in ce de; do
+                case "$domain" in
+                    ce) app_root=/data/user/0 ;;
+                    de) app_root=/data/user_de/0 ;;
+                esac
+                base_dev=$(stat -c %d "$app_root/$1" 2>/dev/null)
+                storage_dev=$(stat -c %d "/data/misc_$domain/0/$MODULE_ID" 2>/dev/null)
+                printf '%s_base_dev=%s %s_storage_dev=%s\n' "$domain" "${base_dev:-unknown}" "$domain" "${storage_dev:-unknown}"
+            done
+            ;;
+    esac
+fi
 
 printf '%s\n' '--- socket and probe ---'
 print_path runtime_socket "$SOCKET"
