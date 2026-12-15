@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -77,13 +76,16 @@ internal fun ManagerScreen(
     backdrop: LayerBackdrop = rememberGlassBackdrop(),
     content: LazyListScope.() -> Unit,
 ) {
-    val threshold = with(LocalDensity.current) { 44.dp.toPx() }
     val collapse: () -> Float = {
-        if (listState.firstVisibleItemIndex > 0) {
-            1f
-        } else {
-            (listState.firstVisibleItemScrollOffset / threshold).coerceIn(0f, 1f)
-        }
+        val layout = listState.layoutInfo
+        val firstIndex = listState.firstVisibleItemIndex
+        titleCollapseFraction(
+            layoutMeasured = layout.totalItemsCount > 0,
+            firstVisibleItemIndex = firstIndex,
+            scrollOffsetPx = listState.firstVisibleItemScrollOffset,
+            titleSizePx = if (firstIndex == 0) layout.visibleItemsInfo.firstOrNull { it.index == 0 }?.size else null,
+            spacingPx = if (layout.totalItemsCount > 1) layout.mainAxisItemSpacing else 0,
+        )
     }
     val layoutDirection = LocalLayoutDirection.current
     val top = contentPadding.calculateTopPadding()
@@ -125,6 +127,22 @@ internal fun ManagerScreen(
             actions = actions,
         )
     }
+}
+
+/** The large title travels one measured lazy item (including its following gap). */
+internal fun titleCollapseFraction(
+    layoutMeasured: Boolean,
+    firstVisibleItemIndex: Int,
+    scrollOffsetPx: Int,
+    titleSizePx: Int?,
+    spacingPx: Int,
+): Float {
+    if (!layoutMeasured) return 0f
+    if (firstVisibleItemIndex > 0) return 1f
+    if (titleSizePx == null || titleSizePx <= 0) return 0f
+    val distance = titleSizePx + spacingPx
+    if (distance <= 0) return 0f
+    return (scrollOffsetPx.toFloat() / distance).coerceIn(0f, 1f)
 }
 
 @Composable
@@ -320,6 +338,7 @@ internal fun TopBarIconButton(
     tint: Color = Accent,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
+    iconRotation: Float = 0f,
 ) {
     val click = if (onLongClick != null) {
         Modifier.combinedClickable(
@@ -353,7 +372,9 @@ internal fun TopBarIconButton(
             painter = painter,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer { rotationZ = iconRotation },
         )
     }
 }

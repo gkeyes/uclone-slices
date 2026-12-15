@@ -42,6 +42,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -292,7 +294,7 @@ internal fun AppListScreen(
     }
 }
 
-/** Normal-mode title bar actions: search, sort, add, backup, refresh. */
+/** Keep search, add and refresh in the bar; group the less frequent actions under More. */
 @Composable
 private fun RowScope.HomeActions(
     state: SlotsUiState,
@@ -310,43 +312,74 @@ private fun RowScope.HomeActions(
         onClick = onToggleSearch,
         tint = if (searchOpen) Accent else TextSecondary,
     )
-    if (canReorder) {
-        TopBarIconButton(
-            painter = painterResource(R.drawable.ic_sort),
-            contentDescription = stringResource(R.string.sort_apps),
-            onClick = onReorder,
-            enabled = !state.busy,
-            tint = TextSecondary,
-        )
-    }
     TopBarIconButton(
         painter = painterResource(R.drawable.ic_add),
         contentDescription = stringResource(R.string.add_app),
         onClick = { onIntent(UiIntent.OpenAddApps) },
         enabled = !state.busy,
     )
-    TopBarIconButton(
-        painter = painterResource(R.drawable.ic_backup),
-        contentDescription = stringResource(R.string.backup_restore_action),
-        onClick = { onIntent(UiIntent.OpenBackupRestore()) },
-        enabled = !state.busy && state.recoveryAllowed,
+    HomeMoreActions(
+        canReorder = canReorder && !state.busy,
+        canBackUp = !state.busy && state.recoveryAllowed,
+        onReorder = onReorder,
+        onBackUp = { onIntent(UiIntent.OpenBackupRestore()) },
     )
+    val refreshDescription = stringResource(R.string.refresh)
+    val refreshTint = if (state.hiddenAppsRevealed && state.hasHiddenConfiguredApps()) Accent else TextSecondary
     if (refreshing) {
         Box(Modifier.size(Space.glassButton), contentAlignment = Alignment.Center) {
-            SlicesSpinner(size = 22.dp)
+            SlicesSpinner(
+                size = 22.dp,
+                modifier = Modifier.semantics { contentDescription = refreshDescription },
+                color = refreshTint,
+            )
         }
     } else {
         TopBarIconButton(
             painter = painterResource(R.drawable.ic_refresh),
-            contentDescription = stringResource(R.string.refresh),
+            contentDescription = refreshDescription,
             onClick = { onIntent(UiIntent.Refresh) },
             enabled = !state.busy,
+            tint = refreshTint,
             onLongClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onIntent(UiIntent.ToggleHiddenAppsReveal)
             },
-            onLongClickLabel = stringResource(R.string.hidden_apps_toggle_action),
+            onLongClickLabel = stringResource(R.string.home_display_scope),
         )
+    }
+}
+
+@Composable
+private fun HomeMoreActions(
+    canReorder: Boolean,
+    canBackUp: Boolean,
+    onReorder: () -> Unit,
+    onBackUp: () -> Unit,
+) {
+    val enabled = canReorder || canBackUp
+    val show = remember(enabled) { mutableStateOf(false) }
+    val sort = stringResource(R.string.sort_apps)
+    val backupRestore = stringResource(R.string.backup_restore_action)
+    Box {
+        TopBarIconButton(
+            painter = painterResource(R.drawable.ic_more_vert),
+            contentDescription = stringResource(R.string.home_more_actions),
+            onClick = { show.value = true },
+            enabled = enabled,
+            tint = if (show.value) TextPrimary else TextSecondary,
+            iconRotation = 90f,
+        )
+        // The shared menu has only actionable rows, so omit unavailable operations.
+        if (enabled) {
+            SlicesPopupMenu(
+                show = show,
+                items = buildList {
+                    if (canReorder) add(SlicesMenuItem(text = sort, onClick = onReorder))
+                    if (canBackUp) add(SlicesMenuItem(text = backupRestore, onClick = onBackUp))
+                },
+            )
+        }
     }
 }
 
