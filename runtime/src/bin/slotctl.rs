@@ -56,10 +56,14 @@ fn refresh(
     mut send: impl FnMut(&str) -> std::io::Result<String>,
 ) -> std::io::Result<String> {
     let mut response = send(PROBE)?;
-    if expected == BINARY_BUILD_ID
-        && response.ends_with('\n')
-        && runtime_identity_valid(&response, expected)
-    {
+    // Do not forward multiple frames from a single socket as a successful pair.
+    let Some(frame) = response
+        .strip_suffix('\n')
+        .filter(|line| !line.contains('\n'))
+    else {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    };
+    if expected == BINARY_BUILD_ID && runtime_identity_valid(frame, expected) {
         let request =
             format!("{{\"op\":\"list_packages\",\"client_build_id\":\"{BINARY_BUILD_ID}\"}}\n");
         response.push_str(&send(&request)?);
@@ -165,15 +169,27 @@ mod tests {
         });
         assert!(interrupted.is_err());
         assert_eq!(sent, [PROBE, list]);
+        for reply in [
+            identity.trim_end().to_string(),
+            format!("{identity}\n"),
+            format!("{identity}{identity}"),
+        ] {
+            sent.clear();
+            let result = refresh(BINARY_BUILD_ID, |request| {
+                sent.push(request.to_owned());
+                Ok(reply.clone())
+            });
+            assert!(result.is_err());
+            assert_eq!(sent, [PROBE]);
+        }
         for (client, reply) in [
             ("other", identity.as_str()),
-            (BINARY_BUILD_ID, identity.trim_end()),
             (BINARY_BUILD_ID, "{\"ok\":{\"build_id\":\"old\"}}\n"),
             (
                 BINARY_BUILD_ID,
                 "{\"error\":{\"code\":\"operation_failed\"}}\n",
             ),
-            (BINARY_BUILD_ID, "broken"),
+            (BINARY_BUILD_ID, "broken\n"),
         ] {
             sent.clear();
             let result = refresh(client, |request| {
