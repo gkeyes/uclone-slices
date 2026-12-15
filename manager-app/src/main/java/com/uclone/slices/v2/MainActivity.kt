@@ -22,6 +22,8 @@ import com.uclone.slices.v2.ui.SlicesTheme
 import com.uclone.slices.v2.ui.SlotsViewModel
 import com.uclone.slices.v2.ui.SpaceLabels
 import com.uclone.slices.v2.ui.UiIntent
+import com.uclone.slices.v2.update.ReleaseUpdatesViewModel
+import com.uclone.slices.v2.update.UpdateIntent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -43,6 +45,7 @@ class MainActivity : ComponentActivity() {
             SlicesTheme {
                 val factory = remember {
                     viewModelFactory {
+                        initializer { ReleaseUpdatesViewModel(applicationContext) }
                         initializer {
                             SlotsViewModel(
                                 runtime,
@@ -76,12 +79,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 // Shared by every spaces route (home, Add App, package page, Runtime status).
+                val updates: ReleaseUpdatesViewModel = viewModel(factory = factory)
                 val viewModel: SlotsViewModel = viewModel(factory = factory)
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     viewModel.onIntent(UiIntent.AppResumed)
+                    updates.onIntent(UpdateIntent.Resume)
                 }
                 SlicesScreen(
                     viewModel = viewModel,
+                    updates = updates,
                     backupViewModelFactory = backupFactory,
                 )
             }

@@ -651,6 +651,19 @@ class SlotsViewModelTest {
     }
 
     @Test
+    fun updatesRemainAccessibleWhenThePairedModuleIsOld() {
+        val client = FakeRuntimeClient(initialPackages = listOf(packageSnapshot()), buildId = "0.1.6")
+        val viewModel = slotsViewModel(client, appSource, Dispatchers.Unconfined)
+        val host = FakeNavHost(viewModel)
+        viewModel.onIntent(UiIntent.OpenUpdates)
+        viewModel.onIntent(UiIntent.Refresh)
+        assertEquals(ManagerDestination.Updates, host.top)
+        assertEquals(listOf<RuntimeCommand>(RuntimeCommand.Probe, RuntimeCommand.Probe), client.commands)
+        host.back()
+        assertEquals(ManagerDestination.Spaces, host.top)
+    }
+
+    @Test
     fun matchingVersionsCannotEnableWritesWithoutBothLaunchComponents() {
         for ((system, process) in listOf(false to false, true to false, false to true)) {
             val client = GatedProbeRuntimeClient(RuntimeReply.Capabilities(
@@ -1261,6 +1274,7 @@ class SlotsViewModelTest {
 
         viewModel.onIntent(UiIntent.OpenAddApps)
         viewModel.onIntent(UiIntent.OpenRuntimeStatus)
+        viewModel.onIntent(UiIntent.OpenUpdates)
         viewModel.onIntent(UiIntent.OpenBackupRestore())
 
         assertEquals(movesBefore, host.moves)
@@ -1585,6 +1599,10 @@ private class FakeNavHost(private val viewModel: SlotsViewModel) {
             SlotsNavigation.ToRuntimeStatus -> {
                 popToSpaces()
                 stack += ManagerDestination.RuntimeStatus
+            }
+            SlotsNavigation.ToUpdates -> {
+                popToSpaces()
+                stack += ManagerDestination.Updates
             }
             is SlotsNavigation.ToBackupRestore -> if (top != ManagerDestination.BackupRestore) {
                 stack += ManagerDestination.BackupRestore

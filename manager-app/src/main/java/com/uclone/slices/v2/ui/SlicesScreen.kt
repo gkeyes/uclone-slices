@@ -52,10 +52,12 @@ import com.uclone.slices.v2.apps.InstalledApp
 import com.uclone.slices.v2.backup.BackupRestoreScreen
 import com.uclone.slices.v2.backup.BackupRestoreViewModel
 import com.uclone.slices.v2.backup.BackupUiIntent
+import com.uclone.slices.v2.update.ReleaseUpdatesViewModel
 
 @Composable
 internal fun SlicesScreen(
     viewModel: SlotsViewModel,
+    updates: ReleaseUpdatesViewModel,
     backupViewModelFactory: ViewModelProvider.Factory,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -118,12 +120,19 @@ internal fun SlicesScreen(
                 composable<SpacesRoute> { entry ->
                     HostLifecycle(hostLifecycle) {
                         RefreshAfterBackup(entry) { onIntent(UiIntent.Refresh) }
+                        val update by updates.state.collectAsStateWithLifecycle()
                         AppListScreen(
                             state = state,
+                            availableVersion = update.release?.version?.toString()?.takeIf {
+                                update.offer(state.buildId)?.notifyUser == true
+                            },
                             contentPadding = systemBars,
                             onIntent = onIntent,
                         )
                     }
+                }
+                composable<UpdatesRoute> {
+                    UpdatesScreen(updates, state, systemBars, navigateBack)
                 }
                 composable<AddAppRoute> {
                     HostLifecycle(hostLifecycle) {

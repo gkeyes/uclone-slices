@@ -4,8 +4,7 @@ on:
   pull_request:
   push:
     branches: ["main"]
-    # A v* tag is pushed only after the user confirms the candidate; it is the only path
-    # that publishes a GitHub Release, and it publishes the bytes this run verified.
+    # Only a strict vX.Y.Z tag push can publish a Release of the bytes this run verifies.
     tags: ["v*"]
   workflow_dispatch:
 
@@ -25,6 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
     env:
       # Pull requests never see the release key, even from branches of this repository: PR code is
       # unreviewed. Branch and tag pushes sign with it and must have it.
@@ -39,6 +39,7 @@ jobs:
         run: |
           ./tools/check-decision-alignment.sh
           ./tools/test-kernelsu.sh
+          python3 -B tools/test-kernelsu-release.py
 
       - name: Read release version
         id: version
@@ -46,6 +47,15 @@ jobs:
           version=$(sed -n 's/^[[:space:]]*versionName = "\(.*\)"/\1/p' manager-app/build.gradle.kts)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          tag=$(python3 tools/kernelsu-release.py tag "$GITHUB_EVENT_NAME" "$GITHUB_REF")
+          if [[ -n "$tag" ]]; then
+            if [[ "$tag" != "v$version" ]]; then
+              echo "::error::Release tag must match the build version v$version"
+              exit 1
+            fi
+            echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+            echo "UCLONE_RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -147,14 +157,27 @@ jobs:
 
       - name: Prepare SHA-pinned delivery bundle
         if: env.HAS_RELEASE_SIGNING == 'true'
+        shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           DELIVERY="$RUNNER_TEMP/uclone-slices-delivery"
+          APK="uclone-slices-manager-${VERSION}-${GITHUB_SHA}.apk"
+          ZIP="uclone-slices-kernelsu-${VERSION}-${GITHUB_SHA}.zip"
           mkdir -p "$DELIVERY"
-          install -m 0644 manager-app/build/outputs/apk/release/manager-app-release.apk "$DELIVERY/uclone-slices-manager-${VERSION}-${GITHUB_SHA}.apk"
-          install -m 0644 outputs/uclone-slices-v2-kernelsu.zip "$DELIVERY/uclone-slices-kernelsu-${VERSION}-${GITHUB_SHA}.zip"
-          (cd "$DELIVERY" && sha256sum ./*.apk ./*.zip > SHA256SUMS.txt)
+          install -m 0644 manager-app/build/outputs/apk/release/manager-app-release.apk "$DELIVERY/$APK"
+          install -m 0644 outputs/uclone-slices-v2-kernelsu.zip "$DELIVERY/$ZIP"
+          assets=("./$APK" "./$ZIP")
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$DELIVERY/$APK" > "$RUNNER_TEMP/manager-badging.txt"
+          if [[ -n "${UCLONE_RELEASE_TAG:-}" ]]; then
+            python3 tools/kernelsu-release.py update "$UCLONE_RELEASE_TAG" "$GITHUB_SHA" "$DELIVERY" docs/releases \
+              < "$RUNNER_TEMP/manager-badging.txt" > "$DELIVERY/update.json"
+            assets+=(./update.json)
+          else
+            python3 tools/kernelsu-release.py candidate "v$VERSION" "$GITHUB_SHA" "$DELIVERY" docs/releases \
+              < "$RUNNER_TEMP/manager-badging.txt"
+          fi
+          (cd "$DELIVERY" && sha256sum "${assets[@]}" > SHA256SUMS.txt)
 
       - name: Upload candidate delivery
         if: env.HAS_RELEASE_SIGNING == 'true'
@@ -168,7 +191,7 @@ jobs:
 
   release:
     needs: validate
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && needs.validate.outputs.release_tag != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -186,20 +209,24 @@ jobs:
           path: ${{ runner.temp }}/uclone-slices-delivery
 
       - name: Publish GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.validate.outputs.release_tag }}
           VERSION: ${{ needs.validate.outputs.version }}
           DELIVERY: ${{ runner.temp }}/uclone-slices-delivery
         run: |
+          test "$GITHUB_REF" = "refs/tags/$TAG"
           test "$TAG" = "v$VERSION"
           NOTES="docs/releases/$TAG.md"
           test -s "$NOTES"
-          (cd "$DELIVERY" && sha256sum -c SHA256SUMS.txt)
+          APK="uclone-slices-manager-${VERSION}-${GITHUB_SHA}.apk"
+          ZIP="uclone-slices-kernelsu-${VERSION}-${GITHUB_SHA}.zip"
+          (cd "$DELIVERY" && sha256sum "./$APK" "./$ZIP" ./update.json | cmp - SHA256SUMS.txt)
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --latest \
             --title "UClone Slices $TAG" \
             --notes-file "$NOTES" \
-            "$DELIVERY"/*.apk "$DELIVERY"/*.zip "$DELIVERY"/SHA256SUMS.txt
+            "$DELIVERY/$APK" "$DELIVERY/$ZIP" "$DELIVERY/SHA256SUMS.txt" "$DELIVERY/update.json"

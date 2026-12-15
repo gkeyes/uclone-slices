@@ -17,6 +17,7 @@ enum class ManagerDestination {
     PackageDetails,
     BackupRestore,
     RuntimeStatus,
+    Updates,
 }
 
 /** A move the view model asks the nav host to make; delivered once through `navigation`. */
@@ -25,6 +26,7 @@ sealed interface SlotsNavigation {
     data class ToPackage(val packageName: String) : SlotsNavigation
     data object ToAddApps : SlotsNavigation
     data object ToRuntimeStatus : SlotsNavigation
+    data object ToUpdates : SlotsNavigation
     data class ToBackupRestore(
         val packageName: String? = null,
         val slotId: String? = null,
@@ -210,6 +212,7 @@ sealed interface UiIntent {
     data object LoadRuntimeLog : UiIntent
     data object OpenAddApps : UiIntent
     data object OpenRuntimeStatus : UiIntent
+    data object OpenUpdates : UiIntent
     data class OpenBackupRestore(
         val packageName: String? = null,
         val slotId: String? = null,

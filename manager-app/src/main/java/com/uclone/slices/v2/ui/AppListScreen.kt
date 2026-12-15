@@ -55,6 +55,7 @@ import com.uclone.slices.v2.runtime.PackageSnapshot
 @Composable
 internal fun AppListScreen(
     state: SlotsUiState,
+    availableVersion: String?,
     contentPadding: PaddingValues,
     onIntent: (UiIntent) -> Unit,
 ) {
@@ -175,6 +176,18 @@ internal fun AppListScreen(
                 }
             }
             return@ManagerScreen
+        }
+        if (availableVersion != null && !searchOpen) {
+            item(key = "available_update") {
+                GroupCard(modifier = Modifier.animateItem()) {
+                    ListRow(
+                        title = stringResource(R.string.update_available, availableVersion),
+                        icon = painterResource(R.drawable.ic_refresh),
+                        enabled = !state.busy,
+                        onClick = { onIntent(UiIntent.OpenUpdates) },
+                    )
+                }
+            }
         }
         // A healthy Runtime is a dot next to the title; only a problem takes a whole card.
         if (!runtimeHealthy && state.initialLoadComplete) {
@@ -319,10 +332,12 @@ private fun RowScope.HomeActions(
         enabled = !state.busy,
     )
     HomeMoreActions(
+        enabled = !state.busy,
         canReorder = canReorder && !state.busy,
         canBackUp = !state.busy && state.recoveryAllowed,
         onReorder = onReorder,
         onBackUp = { onIntent(UiIntent.OpenBackupRestore()) },
+        onUpdates = { onIntent(UiIntent.OpenUpdates) },
     )
     val refreshDescription = stringResource(R.string.refresh)
     val refreshTint = if (state.hiddenAppsRevealed && state.hasHiddenConfiguredApps()) Accent else TextSecondary
@@ -352,15 +367,17 @@ private fun RowScope.HomeActions(
 
 @Composable
 private fun HomeMoreActions(
+    enabled: Boolean,
     canReorder: Boolean,
     canBackUp: Boolean,
     onReorder: () -> Unit,
     onBackUp: () -> Unit,
+    onUpdates: () -> Unit,
 ) {
-    val enabled = canReorder || canBackUp
     val show = remember(enabled) { mutableStateOf(false) }
     val sort = stringResource(R.string.sort_apps)
     val backupRestore = stringResource(R.string.backup_restore_action)
+    val updates = stringResource(R.string.update_title)
     Box {
         TopBarIconButton(
             painter = painterResource(R.drawable.ic_more_vert),
@@ -377,6 +394,7 @@ private fun HomeMoreActions(
                 items = buildList {
                     if (canReorder) add(SlicesMenuItem(text = sort, onClick = onReorder))
                     if (canBackUp) add(SlicesMenuItem(text = backupRestore, onClick = onBackUp))
+                    add(SlicesMenuItem(text = updates, onClick = onUpdates))
                 },
             )
         }

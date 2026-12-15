@@ -45,7 +45,7 @@
 | 微信 `FastRestart` 最多 5 代、2 秒总窗口和 500 ms 归零窗口 | 当前 HyperOS `miui-services.jar` 的 `ProcessStarter` 将微信主进程和 push 进程列为保护对象，在 2 分钟内死亡计数小于 5 时以 `FastRestart` 重建；真机记录到每代约 0.1–0.2 秒出现，并在累计第 5 次后停止。Runtime 只在发现新 PID 代际时再次 `force-stop`，旧 PID 慢退出不消耗次数 | 4 代重启后第 5 次收敛、达到上限仍重启时 fail-closed、旧 PID 慢退出只停止一次的 Rust 测试与微信真机切换验收 |
 | `am start -W -n <resolved activity>` | 当前 API 36 设备的 Launcher activity 可由 `cmd package resolve-activity` 解析；`-W` 返回启动完成状态 | Android argv 与 App PID 视图测试 |
 | `sys.user.0.ce_available=true` 与 `cmd activity get-started-user-state 0` 的 `RUNNING_UNLOCKED` | 当前 API 37 设备提供的 CE 与 user0 生命周期信号；daemon 在两者满足前不开放 socket | daemon 启动代码、Boot marker 测试与真机无 RPC 重启验收 |
-| Manager 声明 `android.permission.INTERNET` | 当前 KernelSU Next 的超级用户选择器只展示已授权包或声明该权限的普通 App；V2 通过它进入授权列表，Manager 本身没有网络代码 | 真机 KernelSU 列表与 Manager `probe` |
+| 正式 Manager 声明 `android.permission.INTERNET` | 早期用于 KernelSU Next 授权列表；0.3.20 起正式 Manager 仅在版本更新流程使用网络。测试包保留 0.3.19 的权限范围 | 见下文正式更新规则 |
 | `uclone-slices-v2` 模块 ID、Runtime 根目录和 socket 路径 | 用户指定的新仓库名与 KernelSU `/data/adb/modules/<id>` 模块布局 | 启动脚本测试和 socket 测试 |
 | 模块文件权限 `0755/0644` 与 owner `0:0` | KernelSU 安装脚本的可执行文件和普通文件权限约定 | KernelSU 启动层测试与 ZIP 检查 |
 | 版本 `0.2.5`、versionCode `16`、Runtime 协议 ID `0.2.3` | wire 命令、字段和错误码不变；协议 ID 升为 `0.2.3` 是因为 `unenroll` 改为把分空间移入保留 7 天的回收区，Manager 的确认文案依赖这一行为，旧 Runtime（立即删除）不得与新 Manager 混装；Manager 展示版本与协议 ID 解耦，不修改 Aggregate | `check-decision-alignment.sh` 保证 Runtime/模块协议一致，并独立校验 Manager 交付版本 |
@@ -280,3 +280,13 @@
 | `UCLONE_REFRESH_BUILD_ID` 仅用于一次首页刷新，最多两个只读请求、独立 socket | 本地探针验证原来每次 `slotctl rpc` 只能返回一帧；仅探测确认模块、二进制和调用端一致才追加列表。不复用写操作，不改 daemon 协议 | `slotctl`、`RootRuntimeClientTest`、`RuntimeRepositoryTest`、版本不匹配测试 |
 | 保留现有每份日志末 40 行，用分隔符区分轮转文件；只认当前文件最后一次启动的已知末行 | 防止历史失败被当成当前原因。每次进入离线页或完成一次新的离线刷新只诊断一次 | `RootRuntimeMaintenanceTest`、`SlotsViewModelTest` |
 | 标题按首个列表项实测高度和后续间距折叠；排序只在保存时写偏好 | 字体缩放和换行使固定距离不可靠，拖动草稿不属于 Runtime | `TitleCollapseTest`、`HomeOrderTest`、窄屏大字验收 |
+
+## v0.3.20：只更新正式版
+
+| 设置 | 来源 | 验证 |
+|---|---|---|
+| Manager、Runtime、协议和 KernelSU 同步为 0.3.20 / 39 | 继 0.3.19 / 38 递增，防止混装操作 | 对齐脚本、共享 fixture |
+| CI 仅 `push` 且标签严格为与版本一致的 `vX.Y.Z` 才注入 `UCLONE_RELEASE_TAG` | 签名的手动构建也是测试包，不能凭签名或 release buildType 判断 | `test-kernelsu-release.py`、GitHub 打包 |
+| 进入前台默认每 24 小时最多查一次，支持关闭和手动刷新；无后台定时器 | 每日检查限制 GitHub 请求和移动网络开销；时间回拨允许恢复检查 | `StableReleaseTest`、前台恢复验收 |
+| 固定 GitHub HTTPS 源、最多 5 次 HTTP 请求/资源，连接 15 秒、读取 30 秒；响应元数据上限 256 KiB、单附件 64 MiB、模块属性 16 KiB | 0.3.19 实包约 4.2 MB 与 1.6 MB；限定资源和失败等待，异常附件拒绝，不无限重试 | 重定向主机、大小、摘要及错误路径测试 |
+| `REQUEST_INSTALL_PACKAGES` 只交给 Android 确认安装本应用；模块通过 ZIP 只读授权或文件选择器导出 | [Android 安装来源](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls())、[KernelSU 模块约定](https://kernelsu.org/zh_CN/guide/module.html#module-prop) | 安装授权、取消及 ZIP 转交验收 |

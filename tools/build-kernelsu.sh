@@ -23,6 +23,12 @@ STRIP="$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/llvm-strip"
 [ -x "$AR" ]
 [ -x "$STRIP" ]
 
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+STAGE="$WORK/module"
+mkdir -p "$STAGE/bin" "$STAGE/zygisk" "$ROOT/outputs"
+python3 "$ROOT/tools/kernelsu-release.py" stage "$ROOT/kernelsu/module.prop" "$STAGE/module.prop" "${UCLONE_RELEASE_TAG:-}"
+
 TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')
 rustup target add "$TARGET" --toolchain "$TOOLCHAIN"
 CC_aarch64_linux_android="$LINKER" \
@@ -37,11 +43,7 @@ CC_aarch64_linux_android="$LINKER" \
     --bin ucloned \
     --bin slotctl
 
-STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
 "$ROOT/tools/build-native.sh"
-mkdir -p "$STAGE/bin" "$STAGE/zygisk" "$ROOT/outputs"
-cp "$ROOT/kernelsu/module.prop" "$STAGE/module.prop"
 cp "$ROOT/kernelsu/customize.sh" "$STAGE/customize.sh"
 cp "$ROOT/kernelsu/service.sh" "$STAGE/service.sh"
 cp "$ROOT/kernelsu/runtime-entry.sh" "$STAGE/runtime-entry.sh"
@@ -58,6 +60,7 @@ chmod 0755 "$STAGE/"*.sh "$STAGE/bin/"*
 
 (
     cd "$STAGE"
-    zip -9 -X -q -r "$ROOT/outputs/uclone-slices-v2-kernelsu.zip" .
+    zip -9 -X -q -r "$WORK/module.zip" .
 )
-unzip -t "$ROOT/outputs/uclone-slices-v2-kernelsu.zip" >/dev/null
+unzip -t "$WORK/module.zip" >/dev/null
+mv -f "$WORK/module.zip" "$ROOT/outputs/uclone-slices-v2-kernelsu.zip"

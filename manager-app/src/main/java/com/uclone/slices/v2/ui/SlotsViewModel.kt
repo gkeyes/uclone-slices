@@ -119,6 +119,7 @@ internal class SlotsViewModel(
             UiIntent.LoadRuntimeLog -> loadRuntimeLog(automatic = false)
             UiIntent.OpenAddApps -> openAddApps()
             UiIntent.OpenRuntimeStatus -> navigateTo(SlotsNavigation.ToRuntimeStatus)
+            UiIntent.OpenUpdates -> navigateTo(SlotsNavigation.ToUpdates)
             is UiIntent.OpenBackupRestore -> navigateTo(
                 SlotsNavigation.ToBackupRestore(intent.packageName, intent.slotId),
             )
@@ -264,7 +265,7 @@ internal class SlotsViewModel(
                 navigate(SlotsNavigation.ToSpaces)
             }
             ManagerDestination.RuntimeStatus -> if (!snapshot.runtimeReady) loadRuntimeLog(automatic = true)
-            ManagerDestination.Spaces, ManagerDestination.BackupRestore -> Unit
+            ManagerDestination.Spaces, ManagerDestination.BackupRestore, ManagerDestination.Updates -> Unit
         }
     }
 
@@ -959,7 +960,9 @@ internal class SlotsViewModel(
                 }
                 if (compatible) {
                     refreshPackages(refresh.packages ?: RuntimeReply.TransportFailure)
-                } else if (destination != ManagerDestination.Spaces && destination != ManagerDestination.RuntimeStatus) {
+                } else if (destination != ManagerDestination.Spaces && destination != ManagerDestination.RuntimeStatus &&
+                    destination != ManagerDestination.Updates
+                ) {
                     navigate(SlotsNavigation.ToSpaces)
                 }
             }

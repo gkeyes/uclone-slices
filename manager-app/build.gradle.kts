@@ -69,9 +69,10 @@ android {
         applicationId = "com.uclone.slices.v2"
         minSdk = 29
         targetSdk = 36
-        versionCode = 38
-        versionName = "0.3.19"
-        buildConfigField("String", "RUNTIME_PROTOCOL_BUILD_ID", "\"0.3.19\"")
+        versionCode = 39
+        versionName = "0.3.20"
+        buildConfigField("boolean", "STABLE_UPDATES", "false")
+        buildConfigField("String", "RUNTIME_PROTOCOL_BUILD_ID", "\"0.3.20\"")
         buildConfigField("String", "ARCHIVE_HELPER_SHA256", "\"$archiveHelperChecksum\"")
     }
 
@@ -92,8 +93,12 @@ android {
         compose = true
     }
 
+    // A signed workflow_dispatch candidate is NOT a public release. Neither test builds nor
+    // debug variants get the update permissions, file provider or an enabled update client.
+    val stableUpdates = hasReleaseSigning && System.getenv("UCLONE_RELEASE_TAG") == "v${defaultConfig.versionName}"
     buildTypes {
         release {
+            buildConfigField("boolean", "STABLE_UPDATES", stableUpdates.toString())
             isMinifyEnabled = true
             isShrinkResources = true
             if (hasReleaseSigning) {
@@ -108,6 +113,7 @@ android {
 
     sourceSets {
         getByName("release") {
+            if (stableUpdates) manifest.srcFile("src/stable/AndroidManifest.xml")
             jniLibs.directories.add(generatedArchiveHelper.get().asFile.path)
         }
         getByName("test") {

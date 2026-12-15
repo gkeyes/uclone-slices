@@ -31,6 +31,9 @@ internal data object AddAppRoute
 internal data object RuntimeStatusRoute
 
 @Serializable
+internal data object UpdatesRoute
+
+@Serializable
 internal data class PackageDetailsRoute(val packageName: String)
 
 /**
@@ -49,6 +52,7 @@ internal fun NavBackStackEntry.managerDestination(): ManagerDestination {
     return when {
         destination.hasRoute<AddAppRoute>() -> ManagerDestination.AddApp
         destination.hasRoute<RuntimeStatusRoute>() -> ManagerDestination.RuntimeStatus
+        destination.hasRoute<UpdatesRoute>() -> ManagerDestination.Updates
         destination.hasRoute<PackageDetailsRoute>() -> ManagerDestination.PackageDetails
         destination.hasRoute<BackupRestoreRoute>() -> ManagerDestination.BackupRestore
         else -> ManagerDestination.Spaces
@@ -89,6 +93,10 @@ internal fun NavHostController.follow(navigation: SlotsNavigation) {
             launchSingleTop = true
         }
         SlotsNavigation.ToRuntimeStatus -> navigate(RuntimeStatusRoute) {
+            popUpTo<SpacesRoute>()
+            launchSingleTop = true
+        }
+        SlotsNavigation.ToUpdates -> navigate(UpdatesRoute) {
             popUpTo<SpacesRoute>()
             launchSingleTop = true
         }
