@@ -192,7 +192,7 @@
     <string name="refresh_status">刷新状态</string>
     <string name="reconnect">重新连接</string>
     <string name="restart_runtime">重启 Runtime</string>
-    <string name="restart_runtime_hint">用于恢复后台连接。模块更新需要重启手机才能生效，重新连接不会应用待生效的模块更新。</string>
+    <string name="restart_runtime_hint">会重启后台 Runtime；已安装的模块更新会在此后生效，系统框架 Hook 仍要重启手机才会加载新版本。</string>
     <string name="runtime_log">最近日志</string>
     <string name="load_runtime_log">查看日志</string>
     <string name="runtime_log_empty">暂无日志</string>

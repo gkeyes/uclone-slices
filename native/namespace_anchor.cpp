@@ -15,6 +15,7 @@ extern char** environ;
 namespace {
 
 constexpr const char* kImage = "/data/adb/modules/uclone-slices-v2/bin/uclone-namespace-anchor";
+constexpr const char* kInstallId = "/data/adb/modules/uclone-slices-v2/install.id";
 
 struct Record {
   std::string build;
@@ -22,7 +23,31 @@ struct Record {
   pid_t pid{};
   uint64_t started{};
   std::string ns;
+  std::string install;
 };
+
+bool valid_install(std::string_view value) {
+  if (value.empty() || value.size() > 64) return false;
+  for (char ch : value) {
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+          (ch >= '0' && ch <= '9') || ch == '-')) return false;
+  }
+  return true;
+}
+
+std::string read_install_id() {
+  slice::Fd input(open(kInstallId, O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+  struct stat found{};
+  if (!input || fstat(input.get(), &found) != 0 || !S_ISREG(found.st_mode) ||
+      found.st_uid != 0 || (found.st_mode & 0777) != 0600 ||
+      found.st_size <= 0 || found.st_size > 64) return {};
+  char buffer[65];
+  auto count = read(input.get(), buffer, sizeof(buffer));
+  if (count <= 0 || count > 64) return {};
+  std::string text(buffer, static_cast<size_t>(count));
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+  return valid_install(text) ? text : std::string();
+}
 
 std::string link_text(const std::string& path) {
   char buffer[512];
@@ -55,14 +80,19 @@ std::optional<Record> read_record() {
   std::istringstream fields(std::string(buffer, static_cast<size_t>(count)));
   Record record;
   std::string extra;
-  if (!(fields >> record.build >> record.boot >> record.pid >> record.started >> record.ns) || fields >> extra) return {};
+  if (!(fields >> record.build >> record.boot >> record.pid >> record.started >> record.ns)) return {};
+  if (fields >> record.install) {
+    if (!valid_install(record.install) || fields >> extra) return {};
+  }
   return record;
 }
 
 int open_anchor(int* root_fd = nullptr) {
   if (!safe_root()) return -1;
   auto record = read_record();
+  auto install = read_install_id();
   if (!record || record->build != UCLONE_BUILD_ID || record->boot != boot_id() || record->pid <= 1 ||
+      record->install != install ||
       slice::start_time(record->pid) != record->started || slice::process_uid(record->pid) != 0) return -1;
   std::string proc = "/proc/" + std::to_string(record->pid);
   struct stat expected{}, actual{};
@@ -82,9 +112,12 @@ int open_anchor(int* root_fd = nullptr) {
 bool write_record() {
   auto started = slice::start_time(getpid());
   std::string ns = link_text("/proc/self/ns/mnt");
+  auto install = read_install_id();
   if (!started || ns.empty()) return false;
   std::string text = std::string(UCLONE_BUILD_ID) + " " + boot_id() + " " +
-      std::to_string(getpid()) + " " + std::to_string(*started) + " " + ns + "\n";
+      std::to_string(getpid()) + " " + std::to_string(*started) + " " + ns;
+  if (!install.empty()) text += " " + install;
+  text += "\n";
   std::string temporary = std::string(slice::kRoot) + "/namespace-anchor.pending";
   std::string target = std::string(slice::kRoot) + "/namespace-anchor";
   slice::Fd output(open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600));
@@ -111,11 +144,14 @@ bool start_anchor() {
     return record && record->ns == self;
   }
   auto previous = read_record();
-  // A record from another module build is a completed module upgrade: the old Runtime
-  // was stopped for that upgrade, so a fresh init-derived namespace is the documented
-  // replacement view, not an unrelated one. Losing a same-build namespace inside one
-  // boot still fails closed because it cannot be reconstructed safely.
-  if (previous && previous->boot == boot_id() && previous->build == UCLONE_BUILD_ID) {
+  auto install = read_install_id();
+  // A record from another module build or another module install is a completed
+  // upgrade: the old Runtime was stopped for it, so a fresh init-derived namespace is
+  // the documented replacement view, not an unrelated one. Losing the namespace of the
+  // current install inside one boot still fails closed because it cannot be
+  // reconstructed safely.
+  if (previous && previous->boot == boot_id() && previous->build == UCLONE_BUILD_ID &&
+      previous->install == install) {
     return false;
   }
   int ready[2];

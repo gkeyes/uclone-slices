@@ -8,7 +8,13 @@ CE_STORAGE_ROOT=/data/misc_ce/0/uclone-slices-v2
 DE_STORAGE_ROOT=/data/misc_de/0/uclone-slices-v2
 SOCKET=$RUNTIME_ROOT/runtime.sock
 PID_FILE=$RUNTIME_ROOT/ucloned.pid
+RUNTIME_INSTALL_FILE=$RUNTIME_ROOT/runtime-install-id
 BUILD_ID=$(sed -n 's/^runtimeBuildId=//p' "$MODDIR/module.prop")
+INSTALL_ID=$(cat "$MODDIR/install.id" 2>/dev/null)
+case "$INSTALL_ID" in
+    ''|*[!A-Za-z0-9-]*) INSTALL_ID= ;;
+esac
+MODE=${1-}
 PID=
 PID_EXE=
 
@@ -50,6 +56,9 @@ runtime_transport_ready() {
     kill -0 "$PID" 2>/dev/null || return 1
     PID_EXE=$(readlink "/proc/$PID/exe" 2>/dev/null)
     [ "$PID_EXE" = "$MODDIR/bin/ucloned" ] || return 1
+    if [ -n "$INSTALL_ID" ]; then
+        [ "$(cat "$RUNTIME_INSTALL_FILE" 2>/dev/null)" = "$INSTALL_ID" ] || return 1
+    fi
     [ -S "$SOCKET" ] || return 1
     UCLONE_EXPECTED_BUILD_ID="$BUILD_ID" "$MODDIR/bin/slotctl" check-runtime >/dev/null 2>&1 || return 1
     [ ! -L "$SOCKET" ] || return 1
@@ -59,7 +68,7 @@ runtime_transport_ready() {
 }
 
 if runtime_transport_ready; then
-    exit 0
+    [ "$MODE" = "restart" ] || exit 0
 fi
 
 case "$PID_EXE" in
@@ -73,14 +82,23 @@ rm -f "$PID_FILE" "$SOCKET"
 LOG_FILE=$RUNTIME_ROOT/ucloned.log
 [ ! -f "$LOG_FILE" ] || mv -f "$LOG_FILE" "$LOG_FILE.1"
 printf 'ucloned start %s build=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$BUILD_ID" >"$LOG_FILE"
-# A module upgrade stops the old Runtime but can leave a namespace anchor record from
-# the previous build within this boot. The anchor refuses same-boot reconstruction, so
-# replace only such a record: it is the documented upgrade path, and the old Runtime was
-# already stopped for that upgrade. A same-build record stays untouched and fail-closed.
+# A module install stops the old Runtime but can leave a namespace anchor record from
+# the previous install within this boot. The anchor refuses same-boot reconstruction, so
+# replace only a record from another build or another install: the old Runtime was
+# already stopped for that install. A record from the current install stays untouched
+# and fail-closed.
 ANCHOR_RECORD=$RUNTIME_ROOT/namespace-anchor
 if [ -f "$ANCHOR_RECORD" ]; then
     ANCHOR_OLD_BUILD=$(cut -d ' ' -f1 "$ANCHOR_RECORD" 2>/dev/null)
+    ANCHOR_OLD_INSTALL=$(cut -d ' ' -f6 "$ANCHOR_RECORD" 2>/dev/null)
+    ANCHOR_REPLACE=
     if [ -n "$ANCHOR_OLD_BUILD" ] && [ "$ANCHOR_OLD_BUILD" != "$BUILD_ID" ]; then
+        ANCHOR_REPLACE=1
+    fi
+    if [ -n "$INSTALL_ID" ] && [ "$ANCHOR_OLD_INSTALL" != "$INSTALL_ID" ]; then
+        ANCHOR_REPLACE=1
+    fi
+    if [ -n "$ANCHOR_REPLACE" ]; then
         ANCHOR_OLD_PID=$(cut -d ' ' -f3 "$ANCHOR_RECORD" 2>/dev/null)
         case "$ANCHOR_OLD_PID" in
             ''|*[!0-9]*) ;;
@@ -112,3 +130,6 @@ UCLONE_BUILD_ID="$BUILD_ID" \
 /system/bin/unshare -m -- /system/bin/sh "$MODDIR/runtime-entry.sh" "$MODDIR" >>"$LOG_FILE" 2>&1 &
 fi
 echo "$!" >"$PID_FILE"
+if [ -n "$INSTALL_ID" ]; then
+    printf '%s' "$INSTALL_ID" >"$RUNTIME_INSTALL_FILE"
+fi

@@ -1,3 +1,12 @@
+# 模块重装与 Runtime 重启（当前候选）
+
+1. 保留正在运行的旧模块，不整机重启，覆盖安装同一版本或新版本的 Manager / KernelSU 模块，再在运行环境页点「重启 Runtime」。
+2. Runtime 应重新连上；`ps` 中旧的 `ucloned`、`uclone-namespace-anchor` 进程应被新的进程替换，`ucloned.log` 出现 `ucloned upgrade replaced anchor build=… with …`。
+3. 在模块未重装时再点一次「重启 Runtime」：Runtime 守护进程应重启（PID 变化），同一安装的 anchor 视图保留。
+4. 同一次安装内、同一 boot 下手工杀掉 anchor 后再点「重启 Runtime」：不得重建 anchor，日志应提示需要重启手机（失败关闭不能被放宽）。
+5. 重启手机并解锁 `user0`：Runtime 与系统框架 Hook 均使用新版本。
+6. 主机测试：`tools/test-native-namespaces.sh` 覆盖旧记录（无 install 字段）、不同 install 标识可重建、同一 install 与 boot 必须失败关闭；`tools/test-kernelsu.sh` 覆盖安装标识写入与 `service.sh` restart 模式。
+
 # v0.3.18：模块更新后无需整机重启恢复 Runtime
 
 1. 成对覆盖安装 Manager / KernelSU `0.3.18` / 37（先不整机重启），在 Manager 运行环境页点「重启 Runtime」：Runtime 应重新连上并显示 `0.3.18`，`ucloned.log` 出现 `ucloned upgrade replaced anchor build=0.3.17 with 0.3.18`，不再只有一行 `ucloned start` 后无 socket。

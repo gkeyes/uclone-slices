@@ -266,3 +266,12 @@
 | `uclone-namespace-anchor --start` 只在「同一 boot 且记录 build 等于当前 build」时失败关闭；记录来自其他 build 时按模块升级允许重建 | 真机 0.3.17 升级后只点「重启 Runtime」：anchor 记录仍是旧 build，新 anchor 拒绝重建，`ucloned` 静默退出、Manager 显示未连接 | 真机、`tools/test-native-namespaces.sh` |
 | `service.sh` 启动前停止上一 build 的 anchor 残留进程、替换旧记录，并写入 `ucloned upgrade replaced anchor build=… with …` | 让模块升级路径无需整机重启即可恢复；同 build 记录仍保持失败关闭 | `tools/test-kernelsu.sh`、真机 |
 | `runtime-entry.sh` 在 anchor 无法重建时把「需要重启」写入 `ucloned.log` | 原先静默 `exit 1`，Manager 只能看到未连接 | 脚本检查 |
+
+## 同版本重装后的 Runtime 重启（当前候选）
+
+| 设置 | 来源 | 验证 |
+|---|---|---|
+| 每次模块安装由 `customize.sh` 生成 `install.id`（`/proc/sys/kernel/random/uuid`，缺失时用 `date +%s` 与安装 PID），权限 `root:root 0600` | 同一版本号重装也会替换模块文件；仅比较 build 无法区分已完成的安装和同一 boot 内的意外 anchor 丢失 | 安装脚本主机测试、anchor 记录解析、`tools/test-kernelsu.sh` |
+| anchor 记录追加第六字段安装标识；失败关闭只适用于「同一 boot、同一 build 且同一安装标识」 | 只有安装标识变化能证明模块安装替换了旧 anchor；同一次安装内仍必须失败关闭 | `tools/test-native-namespaces.sh`、真机验收 |
+| Runtime 启动后写 `runtime-install-id`，健康检查要求与当前 `install.id` 一致；不一致时重新启动 Runtime 并重建 anchor | 安装后即使旧二进制 inode 未变化也不能继续复用旧 Runtime；保证「重启 Runtime」不会留下旧进程 | `tools/test-kernelsu.sh`、真机验收 |
+| Manager「重启 Runtime」调用 `service.sh restart`，健康 Runtime 也重启 | 用户要求重启 Runtime 应重启后台进程；旧行为在健康时直接退出 | `RootRuntimeMaintenanceTest`、真机验收 |
