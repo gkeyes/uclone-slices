@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +57,7 @@ internal fun StatusChip(
     tone: Tone,
     modifier: Modifier = Modifier,
     animateText: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
 ) {
     val container by animateColorAsState(tone.container(), Motion.effects(), label = "chip-bg")
     val content by animateColorAsState(tone.onContainer(), Motion.effects(), label = "chip-fg")
@@ -63,7 +65,7 @@ internal fun StatusChip(
         modifier = modifier
             .clip(RoundedCornerShape(Radius.chip))
             .background(container)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(contentPadding)
             .animateContentSize(Motion.size),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

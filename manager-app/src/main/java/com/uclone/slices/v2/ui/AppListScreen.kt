@@ -478,22 +478,37 @@ private fun ManagedAppCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = Space.md, top = Space.sm, end = Space.xxs, bottom = Space.sm),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            AppIcon(app.label, app.icon, 52.dp)
+            // Match the top of the visible title, not the whitespace above the glyphs.
+            AppIcon(app.label, app.icon, 52.dp, modifier = Modifier.padding(top = 3.dp))
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = app.label,
-                    color = if (enabled) TextPrimary else TextSecondary,
-                    fontSize = TypeScale.headline,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
+                    Text(
+                        text = app.label,
+                        modifier = Modifier.weight(1f, fill = false),
+                        color = if (enabled) TextPrimary else TextSecondary,
+                        fontSize = TypeScale.headline,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (hidden) {
+                        StatusChip(
+                            text = stringResource(R.string.hidden_app_badge),
+                            tone = Tone.Neutral,
+                            animateText = false,
+                            contentPadding = PaddingValues(horizontal = Space.xs),
+                        )
+                    }
+                }
                 Text(
                     text = app.packageName,
                     color = TextTertiary,
@@ -534,13 +549,6 @@ private fun ManagedAppCard(
                         )
                     }
                 }
-                if (hidden) {
-                    StatusChip(
-                        text = stringResource(R.string.hidden_app_badge),
-                        tone = Tone.Neutral,
-                        modifier = Modifier.padding(top = Space.xxs),
-                    )
-                }
                 if (!ready) {
                     StatusChip(
                         text = stringResource(
@@ -580,7 +588,6 @@ private fun ManagedAppCard(
                 },
                 contentDescription = stringResource(R.string.configured_app_actions),
                 enabled = recoveryEnabled,
-                modifier = Modifier.align(Alignment.Top),
             )
         }
         AnimatedVisibility(
