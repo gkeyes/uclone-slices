@@ -1,11 +1,22 @@
-# 模块重装与 Runtime 重启（当前候选）
+# v0.3.19 / 38：候选验收清单（不是实测记录）
 
-1. 保留正在运行的旧模块，不整机重启，覆盖安装同一版本或新版本的 Manager / KernelSU 模块，再在运行环境页点「重启 Runtime」。
-2. Runtime 应重新连上；`ps` 中旧的 `ucloned`、`uclone-namespace-anchor` 进程应被新的进程替换，`ucloned.log` 出现 `ucloned upgrade replaced anchor build=… with …`。
+记录同一构建的完整提交、两个文件的 SHA-256、机型、Android API、KernelSU 版本和每项结果。只用可丢弃的测试应用和测试空间；不要在主力机注入故障或覆盖生产 Base。主机 CI 不能代替以下真机结果。
+
+## 模块重装与 Runtime 重启
+
+1. 保留正在运行的旧模块，先覆盖安装配套 Manager，再覆盖安装 KernelSU 模块。分别检查跨版本、同版本重装。用 `tools/diagnose-runtime.sh` 区分活动模块与暂存区；若仅暂存，不以「重启 Runtime」代替整机重启，也不手工移动模块。记录暂存分支的结果，不把它记为热更新通过。
+2. 若新安装已生效且未整机重启，点「重启 Runtime」：Runtime 应重新连上；核对 `ps` 中旧的 `ucloned`、`uclone-namespace-anchor` 进程已被替换，旧记录存在时 `ucloned.log` 出现 `ucloned upgrade replaced anchor build=… with …`。安装标识比较应为 `same`；缺失的旧记录显示 `unknown`，不能据此证明进程存活。
 3. 在模块未重装时再点一次「重启 Runtime」：Runtime 守护进程应重启（PID 变化），同一安装的 anchor 视图保留。
-4. 同一次安装内、同一 boot 下手工杀掉 anchor 后再点「重启 Runtime」：不得重建 anchor，日志应提示需要重启手机（失败关闭不能被放宽）。
-5. 重启手机并解锁 `user0`：Runtime 与系统框架 Hook 均使用新版本。
+4. 仅在隔离测试设备的故障注入场景：同一次安装、同一 boot 下丢失 anchor 后再点「重启 Runtime」，不得重建 anchor。离线页提示重启手机；原始日志需手动展开。仅旧日志含故障、当前日志为空或没有启动头时不应误报。重连成功或离页后不再显示旧提示。
+5. 重启手机并解锁 `user0`：运行环境显示已连接、Runtime `0.3.19`，完整支持的设备应显示启动前切换已就绪。旧 APK 或运行中的旧 Runtime 与新版本不匹配时，首页只探测，不列包、不写操作。
 6. 主机测试：`tools/test-native-namespaces.sh` 覆盖旧记录（无 install 字段）、不同 install 标识可重建、同一 install 与 boot 必须失败关闭；`tools/test-kernelsu.sh` 覆盖安装标识写入与 `service.sh` restart 模式。
+
+## 切换、备份和首页回归
+
+1. 用测试 App 在 Base 与分空间写入不同标记，分别切换、冷启动及从桌面进入，核对 CE/DE 总是同一对，另一空间标记不可见。核对运行时与应用进程视图、挂载层数及停止后的清理，系统全局视图保持不变。Android 17 同时回归 Chrome 原生子进程启动。
+2. 对测试空间做加密备份，恢复至新测试空间并核对标记；错误密码不得提交，任务结束后维护挂载应清理。在隔离测试机复核占用挂载时的卸载及层数变化；不要为测试手工挂载主设备的数据目录。
+3. 首页刷新确认一次 helper 顺序取得探测和列表，无空闲常驻进程；断线后不自动重发。快速点击时不排队。窄屏和大字号检查标题滚动及回顶、搜索、添加、更多菜单、排序取消与保存、备份入口及 TalkBack 操作名称。隐藏测试应用，长按刷新临时显示并高亮，再长按或重开后回到隐藏状态。
+4. 可选：向只读诊断脚本传入一个测试包名，记录 CE/DE 的 Base 与存储目录设备号。相同设备号不是跨挂载或加密策略允许重命名的证明；本版仍用可回滚复制。
 
 # v0.3.18：模块更新后无需整机重启恢复 Runtime
 

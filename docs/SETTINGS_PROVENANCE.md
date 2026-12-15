@@ -267,7 +267,7 @@
 | `service.sh` 启动前停止上一 build 的 anchor 残留进程、替换旧记录，并写入 `ucloned upgrade replaced anchor build=… with …` | 让模块升级路径无需整机重启即可恢复；同 build 记录仍保持失败关闭 | `tools/test-kernelsu.sh`、真机 |
 | `runtime-entry.sh` 在 anchor 无法重建时把「需要重启」写入 `ucloned.log` | 原先静默 `exit 1`，Manager 只能看到未连接 | 脚本检查 |
 
-## 同版本重装后的 Runtime 重启（当前候选）
+## v0.3.19：同版本重装、挂载与首页刷新
 
 | 设置 | 来源 | 验证 |
 |---|---|---|
@@ -275,3 +275,8 @@
 | anchor 记录追加第六字段安装标识；失败关闭只适用于「同一 boot、同一 build 且同一安装标识」 | 只有安装标识变化能证明模块安装替换了旧 anchor；同一次安装内仍必须失败关闭 | `tools/test-native-namespaces.sh`、真机验收 |
 | Runtime 启动后写 `runtime-install-id`，健康检查要求与当前 `install.id` 一致；不一致时重新启动 Runtime 并重建 anchor | 安装后即使旧二进制 inode 未变化也不能继续复用旧 Runtime；保证「重启 Runtime」不会留下旧进程 | `tools/test-kernelsu.sh`、真机验收 |
 | Manager「重启 Runtime」调用 `service.sh restart`，健康 Runtime 也重启 | 用户要求重启 Runtime 应重启后台进程；旧行为在健康时直接退出 | `RootRuntimeMaintenanceTest`、真机验收 |
+| Manager、模块、Runtime 和协议标识 `0.3.19`，versionCode 38 | 在 0.3.18 / 37 之后成对递增，拒绝混装时的跨版本操作 | 版本对齐脚本、共享 fixture 与两端协议测试 |
+| 直接 bind / unmount，仅内核 `EBUSY` 回退 `MNT_DETACH`，每层复查 mountinfo | 不依赖外部命令的语言和错误文本；正常卸载优先 | Android 适配器的占用、多层、非占用错误和无进展回归；设备视图另验 |
+| `UCLONE_REFRESH_BUILD_ID` 仅用于一次首页刷新，最多两个只读请求、独立 socket | 本地探针验证原来每次 `slotctl rpc` 只能返回一帧；仅探测确认模块、二进制和调用端一致才追加列表。不复用写操作，不改 daemon 协议 | `slotctl`、`RootRuntimeClientTest`、`RuntimeRepositoryTest`、版本不匹配测试 |
+| 保留现有每份日志末 40 行，用分隔符区分轮转文件；只认当前文件最后一次启动的已知末行 | 防止历史失败被当成当前原因。每次进入离线页或完成一次新的离线刷新只诊断一次 | `RootRuntimeMaintenanceTest`、`SlotsViewModelTest` |
+| 标题按首个列表项实测高度和后续间距折叠；排序只在保存时写偏好 | 字体缩放和换行使固定距离不可靠，拖动草稿不属于 Runtime | `TitleCollapseTest`、`HomeOrderTest`、窄屏大字验收 |
