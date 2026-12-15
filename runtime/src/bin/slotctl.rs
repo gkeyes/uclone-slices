@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use uclone_slices_runtime::launch::connect_control;
 use uclone_slices_runtime::{BINARY_BUILD_ID, layout::RUNTIME_SOCKET};
 
+const PROBE: &str = "{\"op\":\"probe\"}\n";
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = env::args();
     let _binary = arguments.next();
@@ -22,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if operation.as_deref() == Some("check-runtime") {
         let expected =
             env::var("UCLONE_EXPECTED_BUILD_ID").unwrap_or_else(|_| BINARY_BUILD_ID.to_owned());
-        let response = rpc(&socket, "{\"op\":\"probe\"}\n")?;
+        let response = rpc(&socket, PROBE)?;
         if expected != BINARY_BUILD_ID || !runtime_identity_valid(&response, &expected) {
             return Err("runtime executable identity mismatch".into());
         }
@@ -36,6 +38,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let response = if operation.as_deref() == Some("gate") {
         let stream = connect_control()?;
         exchange(stream, &request)?
+    } else if request == PROBE
+        && let Ok(expected) = env::var("UCLONE_REFRESH_BUILD_ID")
+    {
+        refresh(&expected, |frame| rpc(&socket, frame))?
     } else {
         rpc(&socket, &request)?
     };
@@ -43,9 +49,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+// Old helpers ignore the opt-in environment variable and still return a normal probe.
+// Never keep a root process between refreshes or send a second command on a stale build.
+fn refresh(
+    expected: &str,
+    mut send: impl FnMut(&str) -> std::io::Result<String>,
+) -> std::io::Result<String> {
+    let mut response = send(PROBE)?;
+    if expected == BINARY_BUILD_ID
+        && response.ends_with('\n')
+        && runtime_identity_valid(&response, expected)
+    {
+        let request =
+            format!("{{\"op\":\"list_packages\",\"client_build_id\":\"{BINARY_BUILD_ID}\"}}\n");
+        response.push_str(&send(&request)?);
+    }
+    Ok(response)
+}
+
 fn runtime_identity_valid(frame: &str, expected: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(frame).is_ok_and(|response| {
-        response["ok"]["build_id"].as_str() == Some(expected)
+        response.get("error").is_none()
+            && response["ok"]["build_id"].as_str() == Some(expected)
             && response["ok"]["binary_build_id"].as_str() == Some(expected)
     })
 }
@@ -106,5 +131,58 @@ mod tests {
         server.join().unwrap();
 
         assert_eq!(response, "{\"ok\":{\"build_id\":\"test\"}}\n");
+    }
+
+    #[test]
+    fn refresh_only_lists_after_matching_probe_and_never_replays_on_disconnect() {
+        let identity = format!(
+            "{{\"ok\":{{\"build_id\":\"{BINARY_BUILD_ID}\",\"binary_build_id\":\"{BINARY_BUILD_ID}\"}}}}\n"
+        );
+        let list = include_str!("../../../protocol/fixtures/list_packages.request.json");
+        let mut sent = Vec::new();
+        let response = refresh(BINARY_BUILD_ID, |request| {
+            sent.push(request.to_owned());
+            if request == PROBE {
+                Ok(identity.clone())
+            } else {
+                Ok("{\"ok\":{\"packages\":[]}}\n".to_owned())
+            }
+        })
+        .unwrap();
+        assert_eq!(sent, [PROBE, list]);
+        assert_eq!(
+            response,
+            format!("{identity}{{\"ok\":{{\"packages\":[]}}}}\n")
+        );
+        sent.clear();
+        let interrupted = refresh(BINARY_BUILD_ID, |request| {
+            sent.push(request.to_owned());
+            if request == PROBE {
+                Ok(identity.clone())
+            } else {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+        });
+        assert!(interrupted.is_err());
+        assert_eq!(sent, [PROBE, list]);
+        for (client, reply) in [
+            ("other", identity.as_str()),
+            (BINARY_BUILD_ID, identity.trim_end()),
+            (BINARY_BUILD_ID, "{\"ok\":{\"build_id\":\"old\"}}\n"),
+            (
+                BINARY_BUILD_ID,
+                "{\"error\":{\"code\":\"operation_failed\"}}\n",
+            ),
+            (BINARY_BUILD_ID, "broken"),
+        ] {
+            sent.clear();
+            let result = refresh(client, |request| {
+                sent.push(request.to_owned());
+                Ok(reply.to_owned())
+            })
+            .unwrap();
+            assert_eq!(sent, [PROBE]);
+            assert_eq!(result, reply);
+        }
     }
 }

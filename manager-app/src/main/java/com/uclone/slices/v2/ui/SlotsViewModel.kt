@@ -1,7 +1,6 @@
 package com.uclone.slices.v2.ui
 
 import androidx.lifecycle.ViewModel
-import com.uclone.slices.v2.BuildConfig
 import com.uclone.slices.v2.apps.InstalledApp
 import com.uclone.slices.v2.apps.InstalledAppsSource
 import com.uclone.slices.v2.apps.loadAppOptimized
@@ -16,6 +15,7 @@ import com.uclone.slices.v2.runtime.RuntimeCommand
 import com.uclone.slices.v2.runtime.RuntimeMaintenance
 import com.uclone.slices.v2.runtime.RuntimeReply
 import com.uclone.slices.v2.runtime.SeedMode
+import com.uclone.slices.v2.runtime.matchesManager
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
@@ -943,10 +943,10 @@ internal class SlotsViewModel(
                 appCatalogLoaded = false,
             )
         }
-        when (val probe = client.execute(RuntimeCommand.Probe)) {
+        val refresh = client.probeAndList()
+        when (val probe = refresh.probe) {
             is RuntimeReply.Capabilities -> {
-                val compatible = probe.buildId == BuildConfig.RUNTIME_PROTOCOL_BUILD_ID &&
-                    probe.binaryBuildId == BuildConfig.RUNTIME_PROTOCOL_BUILD_ID
+                val compatible = probe.matchesManager
                 mutableState.update {
                     it.copy(
                         runtimeReady = true,
@@ -963,7 +963,7 @@ internal class SlotsViewModel(
                     )
                 }
                 if (compatible) {
-                    refreshPackages()
+                    refreshPackages(refresh.packages ?: RuntimeReply.TransportFailure)
                 } else if (destination != ManagerDestination.Spaces) {
                     navigate(SlotsNavigation.ToSpaces)
                 }
@@ -983,8 +983,8 @@ internal class SlotsViewModel(
         // has ended, if the Add App page is showing then.
     }
 
-    private suspend fun refreshPackages() {
-        when (val reply = client.execute(RuntimeCommand.ListPackages)) {
+    private suspend fun refreshPackages(reply: RuntimeReply) {
+        when (reply) {
             is RuntimeReply.Packages -> {
                 val packageNames = reply.packages
                     .asSequence()

@@ -9,8 +9,8 @@ import kotlinx.coroutines.sync.withLock
  * the commands: a refresh on the spaces screens can never interleave with a backup or restore
  * step, instead of relying on the Runtime answering `io_busy`.
  *
- * Each command still runs on its own `slotctl rpc` process through [transport]; only one is in
- * flight at a time. A command is never issued from inside another, so the lock never nests.
+ * A refresh holds the same lock for both requests; call the transport directly, never this
+ * repository's execute() inside the lock. Reconciliation runs after the lock is released.
  */
 class RuntimeRepository(
     private val transport: RuntimeClient,
@@ -19,4 +19,7 @@ class RuntimeRepository(
 
     override suspend fun execute(command: RuntimeCommand): RuntimeReply =
         mutex.withLock { transport.execute(command) }
+
+    override suspend fun probeAndList(): RuntimeRefresh =
+        mutex.withLock { transport.probeAndList() }
 }

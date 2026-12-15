@@ -1,5 +1,6 @@
 package com.uclone.slices.v2.runtime
 
+import com.uclone.slices.v2.BuildConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
@@ -10,6 +11,36 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 
 class RuntimeRepositoryTest {
+    @Test
+    fun aRefreshDoesNotReleaseTheLockBetweenProbeAndList() = runBlocking {
+        val version = BuildConfig.RUNTIME_PROTOCOL_BUILD_ID
+        val probed = CompletableDeferred<Unit>()
+        val proceed = CompletableDeferred<Unit>()
+        val commands = mutableListOf<RuntimeCommand>()
+        val repository = RuntimeRepository(object : RuntimeClient {
+            override suspend fun execute(command: RuntimeCommand): RuntimeReply {
+                commands += command
+                if (command == RuntimeCommand.Probe) {
+                    probed.complete(Unit)
+                    proceed.await()
+                    return RuntimeReply.Capabilities(version, version)
+                }
+                return RuntimeReply.Packages(emptyList())
+            }
+        })
+        val refresh = async { repository.probeAndList() }
+        probed.await()
+        val other = async { repository.execute(RuntimeCommand.ListAccountIoStatus) }
+        yield()
+        proceed.complete(Unit)
+        refresh.await()
+        other.await()
+        assertEquals(
+            listOf<RuntimeCommand>(RuntimeCommand.Probe, RuntimeCommand.ListPackages, RuntimeCommand.ListAccountIoStatus),
+            commands,
+        )
+    }
+
     @Test
     fun commandsFromSeveralCallersNeverOverlap() = runBlocking {
         val transport = CountingTransport()
