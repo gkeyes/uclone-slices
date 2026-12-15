@@ -101,7 +101,6 @@ internal class SlotsViewModel(
                 }
             }
             UiIntent.RestartRuntime -> runOperation(OperationUiState.RestartingRuntime) {
-                clearRuntimeLog()
                 val restarted = maintenance.restartRuntime()
                 refresh()
                 val current = state.value
@@ -868,6 +867,10 @@ internal class SlotsViewModel(
         synchronized(operationLock) {
             if (operationActive) return
             operationActive = true
+            if (operationState is OperationUiState.Refreshing || operationState == OperationUiState.RestartingRuntime) {
+                // Invalidate even if the next probe also fails: another start may have changed the log.
+                clearRuntimeLog()
+            }
             mutableState.update {
                 it.copy(
                     operation = operationState,
@@ -938,7 +941,6 @@ internal class SlotsViewModel(
         val refresh = client.probeAndList()
         when (val probe = refresh.probe) {
             is RuntimeReply.Capabilities -> {
-                clearRuntimeLog()
                 val compatible = probe.matchesManager
                 mutableState.update {
                     it.copy(
@@ -957,7 +959,7 @@ internal class SlotsViewModel(
                 }
                 if (compatible) {
                     refreshPackages(refresh.packages ?: RuntimeReply.TransportFailure)
-                } else if (destination != ManagerDestination.Spaces) {
+                } else if (destination != ManagerDestination.Spaces && destination != ManagerDestination.RuntimeStatus) {
                     navigate(SlotsNavigation.ToSpaces)
                 }
             }

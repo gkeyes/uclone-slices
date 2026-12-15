@@ -1116,11 +1116,15 @@ class SlotsViewModelTest {
         assertNull(vm.state.value.runtimeLog)
         vm.onIntent(status)
         assertEquals(3, maintenance.logReads)
+        client.nextReply = RuntimeReply.TransportFailure
+        vm.onIntent(UiIntent.Refresh)
+        assertEquals(4, maintenance.logReads)
+        assertEquals(RuntimeStartupIssue.Anchor, vm.state.value.runtimeStartupIssue)
         vm.onIntent(UiIntent.Refresh)
         assertTrue(vm.state.value.runtimeReady)
         assertNull(vm.state.value.runtimeStartupIssue)
         vm.onIntent(status)
-        assertEquals(3, maintenance.logReads)
+        assertEquals(4, maintenance.logReads)
     }
 
     @Test
