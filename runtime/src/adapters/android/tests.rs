@@ -134,7 +134,7 @@ struct MountRunner {
     commands: RecordedCommands,
     mountinfo: PathBuf,
     fail_mount_containing: Option<String>,
-    normal_unmount_error: Option<String>,
+    normal_unmount_error: Option<Errno>,
     ignore_unmount: bool,
 }
 
@@ -144,61 +144,69 @@ impl CommandRunner for MountRunner {
             program.to_owned(),
             arguments.iter().map(|value| (*value).to_owned()).collect(),
         ));
-        if program == "/system/bin/mount" {
-            let source = arguments.get(1).copied().unwrap_or_default();
-            let target = arguments.get(2).copied().unwrap_or_default();
-            if self
-                .fail_mount_containing
-                .as_deref()
-                .is_some_and(|marker| source.contains(marker))
-            {
-                return Ok(CommandOutput {
-                    success: false,
-                    stdout: String::new(),
-                    stderr: "injected mount failure".to_owned(),
-                });
-            }
-            let mut content = fs::read_to_string(&self.mountinfo).unwrap_or_default();
-            let id = content.lines().count() + 1;
-            content.push_str(&format!("{id} 0 0:1 {source} {target} rw - ext4 none rw\n"));
-            fs::write(&self.mountinfo, content)
-                .map_err(|error| AdapterError::new(error.to_string()))?;
-        } else if program == "/system/bin/umount" {
-            let lazy = arguments.first().copied() == Some("-l");
-            if !lazy && let Some(error) = &self.normal_unmount_error {
-                let target = arguments.last().copied().unwrap_or_default();
-                return Ok(CommandOutput {
-                    success: false,
-                    stdout: String::new(),
-                    stderr: error.replace("{mount_point}", target),
-                });
-            }
-            if self.ignore_unmount {
-                return Ok(output(""));
-            }
-            let target = arguments.last().copied().unwrap_or_default();
-            let content = fs::read_to_string(&self.mountinfo).unwrap_or_default();
-            let mut removed = false;
-            let mut lines: Vec<_> = content.lines().collect();
-            for index in (0..lines.len()).rev() {
-                let fields: Vec<_> = lines[index].split_whitespace().collect();
-                if fields.get(4).copied() == Some(target) {
-                    lines.remove(index);
-                    removed = true;
-                    break;
-                }
-            }
-            if removed {
-                let rewritten = if lines.is_empty() {
-                    String::new()
-                } else {
-                    format!("{}\n", lines.join("\n"))
-                };
-                fs::write(&self.mountinfo, rewritten)
-                    .map_err(|error| AdapterError::new(error.to_string()))?;
+        Ok(output(""))
+    }
+
+    fn bind_mount(&mut self, source: &Path, target: &Path) -> Result<(), AdapterError> {
+        let source_text = source.display().to_string();
+        let target_text = target.display().to_string();
+        self.commands.borrow_mut().push((
+            "mount_bind".to_owned(),
+            vec![source_text.clone(), target_text.clone()],
+        ));
+        if self
+            .fail_mount_containing
+            .as_deref()
+            .is_some_and(|marker| source_text.contains(marker))
+        {
+            return Err(AdapterError::new("injected mount failure"));
+        }
+        let mut content = fs::read_to_string(&self.mountinfo).unwrap_or_default();
+        let id = content.lines().count() + 1;
+        content.push_str(&format!(
+            "{id} 0 0:1 {source_text} {target_text} rw - ext4 none rw\n"
+        ));
+        fs::write(&self.mountinfo, content).map_err(|error| AdapterError::new(error.to_string()))
+    }
+
+    fn unmount(&mut self, target: &Path, flags: UnmountFlags) -> Result<(), Errno> {
+        let detach = flags == UnmountFlags::DETACH;
+        assert!(detach || flags.is_empty());
+        let target_text = target.display().to_string();
+        self.commands.borrow_mut().push((
+            "unmount".to_owned(),
+            if detach {
+                vec!["detach".to_owned(), target_text.clone()]
+            } else {
+                vec![target_text.clone()]
+            },
+        ));
+        if !detach && let Some(error) = self.normal_unmount_error {
+            return Err(error);
+        }
+        if self.ignore_unmount {
+            return Ok(());
+        }
+        let content = fs::read_to_string(&self.mountinfo).unwrap_or_default();
+        let mut removed = false;
+        let mut lines: Vec<_> = content.lines().collect();
+        for index in (0..lines.len()).rev() {
+            let fields: Vec<_> = lines[index].split_whitespace().collect();
+            if fields.get(4).copied() == Some(target_text.as_str()) {
+                lines.remove(index);
+                removed = true;
+                break;
             }
         }
-        Ok(output(""))
+        if removed {
+            let rewritten = if lines.is_empty() {
+                String::new()
+            } else {
+                format!("{}\n", lines.join("\n"))
+            };
+            fs::write(&self.mountinfo, rewritten).map_err(|_| Errno::IO)?;
+        }
+        Ok(())
     }
 }
 
@@ -982,27 +990,25 @@ fn apply_view_mounts_and_unmounts_the_ce_de_pair_in_order() {
         *commands.borrow(),
         vec![
             (
-                "/system/bin/mount".to_owned(),
+                "mount_bind".to_owned(),
                 vec![
-                    "--bind".to_owned(),
                     slot_ce.display().to_string(),
                     canonical_ce.join(package.as_str()).display().to_string(),
                 ],
             ),
             (
-                "/system/bin/mount".to_owned(),
+                "mount_bind".to_owned(),
                 vec![
-                    "--bind".to_owned(),
                     slot_de.display().to_string(),
                     canonical_de.join(package.as_str()).display().to_string(),
                 ],
             ),
             (
-                "/system/bin/umount".to_owned(),
+                "unmount".to_owned(),
                 vec![canonical_ce.join(package.as_str()).display().to_string()],
             ),
             (
-                "/system/bin/umount".to_owned(),
+                "unmount".to_owned(),
                 vec![canonical_de.join(package.as_str()).display().to_string()],
             ),
         ]
@@ -1209,7 +1215,10 @@ fn busy_managed_mount_uses_lazy_detach_and_still_verifies_progress() {
         &mountinfo,
         format!(
             "1 0 0:1 /uclone-slices-v2/slots/{package}/slot-1 {}/{} rw - ext4 none rw\n\
-             2 0 0:1 /uclone-slices-v2/slots/{package}/slot-1 {}/{} rw - ext4 none rw\n",
+             2 1 0:1 /uclone-slices-v2/slots/{package}/slot-2 {}/{} rw - ext4 none rw\n\
+             3 0 0:1 /uclone-slices-v2/slots/{package}/slot-1 {}/{} rw - ext4 none rw\n",
+            canonical_ce.display(),
+            package,
             canonical_ce.display(),
             package,
             canonical_de.display(),
@@ -1222,7 +1231,7 @@ fn busy_managed_mount_uses_lazy_detach_and_still_verifies_progress() {
         commands: Rc::clone(&commands),
         mountinfo: mountinfo.clone(),
         fail_mount_containing: None,
-        normal_unmount_error: Some("umount: {mount_point}: Device or resource busy".to_owned()),
+        normal_unmount_error: Some(Errno::BUSY),
         ignore_unmount: false,
     };
     let mut android = SystemAndroidOps {
@@ -1243,37 +1252,18 @@ fn busy_managed_mount_uses_lazy_detach_and_still_verifies_progress() {
     android.apply_view(&package, &SlotId::base()).unwrap();
 
     assert_eq!(android.observe_view(&package).unwrap(), ObservedView::Base);
-    assert_eq!(
-        *commands.borrow(),
-        vec![
-            (
-                "/system/bin/umount".to_owned(),
-                vec![canonical_ce.join(package.as_str()).display().to_string()],
-            ),
-            (
-                "/system/bin/umount".to_owned(),
-                vec![
-                    "-l".to_owned(),
-                    canonical_ce.join(package.as_str()).display().to_string(),
-                ],
-            ),
-            (
-                "/system/bin/umount".to_owned(),
-                vec![canonical_de.join(package.as_str()).display().to_string()],
-            ),
-            (
-                "/system/bin/umount".to_owned(),
-                vec![
-                    "-l".to_owned(),
-                    canonical_de.join(package.as_str()).display().to_string(),
-                ],
-            ),
-        ]
-    );
+    // Each stacked layer must first get a normal unmount, even after a busy one.
+    let mut expected = Vec::new();
+    for parent in [&canonical_ce, &canonical_ce, &canonical_de] {
+        let target = parent.join(package.as_str()).display().to_string();
+        expected.push(("unmount".to_owned(), vec![target.clone()]));
+        expected.push(("unmount".to_owned(), vec!["detach".to_owned(), target]));
+    }
+    assert_eq!(*commands.borrow(), expected);
 }
 
 #[test]
-fn non_exact_busy_error_does_not_use_lazy_detach() {
+fn non_busy_unmount_error_does_not_use_lazy_detach() {
     let root = tempfile::tempdir().unwrap();
     let package = PackageName::new("com.example.app").unwrap();
     let canonical_ce = root.path().join("data/user/0");
@@ -1295,7 +1285,7 @@ fn non_exact_busy_error_does_not_use_lazy_detach() {
         commands: Rc::clone(&commands),
         mountinfo: mountinfo.clone(),
         fail_mount_containing: None,
-        normal_unmount_error: Some("helper: Device or resource busy".to_owned()),
+        normal_unmount_error: Some(Errno::INVAL),
         ignore_unmount: false,
     };
     let mut android = SystemAndroidOps {
@@ -1318,11 +1308,11 @@ fn non_exact_busy_error_does_not_use_lazy_detach() {
         .unwrap_err()
         .to_string();
 
-    assert!(error.contains("helper: Device or resource busy"));
+    assert!(error.contains(&Errno::INVAL.to_string()));
     assert_eq!(
         *commands.borrow(),
         vec![(
-            "/system/bin/umount".to_owned(),
+            "unmount".to_owned(),
             vec![canonical_ce.join(package.as_str()).display().to_string()],
         )]
     );
@@ -1351,7 +1341,7 @@ fn lazy_detach_that_makes_no_progress_still_fails() {
         commands: Rc::clone(&commands),
         mountinfo: mountinfo.clone(),
         fail_mount_containing: None,
-        normal_unmount_error: Some("umount: {mount_point}: Device or resource busy".to_owned()),
+        normal_unmount_error: Some(Errno::BUSY),
         ignore_unmount: true,
     };
     let mut android = SystemAndroidOps {
@@ -1379,13 +1369,13 @@ fn lazy_detach_that_makes_no_progress_still_fails() {
         *commands.borrow(),
         vec![
             (
-                "/system/bin/umount".to_owned(),
+                "unmount".to_owned(),
                 vec![canonical_ce.join(package.as_str()).display().to_string()],
             ),
             (
-                "/system/bin/umount".to_owned(),
+                "unmount".to_owned(),
                 vec![
-                    "-l".to_owned(),
+                    "detach".to_owned(),
                     canonical_ce.join(package.as_str()).display().to_string(),
                 ],
             ),

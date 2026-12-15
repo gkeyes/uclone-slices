@@ -7,6 +7,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rustix::io::Errno;
+use rustix::mount::UnmountFlags;
+
 use crate::launch::{
     LaunchGate, PROCESS_VIEW_WORKER, ProcessIdentity, is_no_data_process, tracked_processes,
 };
@@ -65,6 +68,16 @@ struct CommandOutput {
 
 trait CommandRunner: core::fmt::Debug {
     fn run(&mut self, program: &str, arguments: &[&str]) -> Result<CommandOutput, AdapterError>;
+
+    fn bind_mount(&mut self, source: &Path, target: &Path) -> Result<(), AdapterError> {
+        rustix::mount::mount_bind(source, target).map_err(|error| {
+            AdapterError::new(format!("bind {} failed: {error}", target.display()))
+        })
+    }
+
+    fn unmount(&mut self, target: &Path, flags: UnmountFlags) -> Result<(), Errno> {
+        rustix::mount::unmount(target, flags)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -520,19 +533,13 @@ impl SystemAndroidOps {
             if before == 0 {
                 return Ok(());
             }
-            let mount_point_text = path_text(mount_point)?;
-            let output = self.run("/system/bin/umount", &[mount_point_text])?;
-            if !output.success {
-                let busy_error = format!("umount: {mount_point_text}: Device or resource busy");
-                if output.stderr.trim() == busy_error {
-                    self.required("/system/bin/umount", &["-l", mount_point_text])?;
-                } else {
-                    return Err(AdapterError::new(format!(
-                        "/system/bin/umount failed: {}",
-                        output.stderr.trim()
-                    )));
-                }
+            match self.runner.unmount(mount_point, UnmountFlags::empty()) {
+                Err(Errno::BUSY) => self.runner.unmount(mount_point, UnmountFlags::DETACH),
+                result => result,
             }
+            .map_err(|error| {
+                AdapterError::new(format!("unmount {} failed: {error}", mount_point.display()))
+            })?;
             let content = fs::read_to_string(&self.mountinfo)
                 .map_err(|error| AdapterError::new(error.to_string()))?;
             let after = mount_roots(&content, mount_point).len();
@@ -729,19 +736,11 @@ impl AndroidOps for SystemAndroidOps {
             if !slot_ce.is_dir() || !slot_de.is_dir() {
                 return Err(AdapterError::new("slot CE/DE pair is incomplete"));
             }
-            let mount_ce = self.required(
-                "/system/bin/mount",
-                &["--bind", path_text(&slot_ce)?, path_text(&canonical_ce)?],
-            );
-            if let Err(error) = mount_ce {
+            if let Err(error) = self.runner.bind_mount(&slot_ce, &canonical_ce) {
                 self.cleanup_mounts(&canonical_ce, &canonical_de);
                 return Err(error);
             }
-            let mount_de = self.required(
-                "/system/bin/mount",
-                &["--bind", path_text(&slot_de)?, path_text(&canonical_de)?],
-            );
-            if let Err(error) = mount_de {
+            if let Err(error) = self.runner.bind_mount(&slot_de, &canonical_de) {
                 self.cleanup_mounts(&canonical_ce, &canonical_de);
                 return Err(error);
             }
@@ -769,27 +768,11 @@ impl AndroidOps for SystemAndroidOps {
         }
         self.ensure_unmounted(&canonical_ce)?;
         self.ensure_unmounted(&canonical_de)?;
-        let mount_ce = self.required(
-            "/system/bin/mount",
-            &[
-                "--bind",
-                path_text(&maintenance_ce)?,
-                path_text(&canonical_ce)?,
-            ],
-        );
-        if let Err(error) = mount_ce {
+        if let Err(error) = self.runner.bind_mount(&maintenance_ce, &canonical_ce) {
             self.cleanup_mounts(&canonical_ce, &canonical_de);
             return Err(error);
         }
-        let mount_de = self.required(
-            "/system/bin/mount",
-            &[
-                "--bind",
-                path_text(&maintenance_de)?,
-                path_text(&canonical_de)?,
-            ],
-        );
-        if let Err(error) = mount_de {
+        if let Err(error) = self.runner.bind_mount(&maintenance_de, &canonical_de) {
             self.cleanup_mounts(&canonical_ce, &canonical_de);
             return Err(error);
         }
