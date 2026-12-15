@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uclone.slices.v2.R
+import com.uclone.slices.v2.runtime.RuntimeStartupIssue
 import androidx.compose.material3.Text
 
 @Composable
@@ -38,6 +39,7 @@ internal fun RuntimeStatusScreen(
         item(key = "overview") {
             RuntimeOverviewCard(
                 runtimeReady = state.runtimeReady,
+                startupIssue = state.runtimeStartupIssue,
                 runtimeCompatible = state.runtimeCompatible,
                 launchReady = state.launchReady,
                 launchSupported = state.launchSupported,
@@ -133,6 +135,7 @@ internal fun RuntimeStatusScreen(
                     AppButton(
                         text = stringResource(R.string.load_runtime_log),
                         onClick = { onIntent(UiIntent.LoadRuntimeLog) },
+                        enabled = !state.busy,
                         kind = ButtonKind.Text,
                         compact = true,
                     )
@@ -161,6 +164,7 @@ internal fun RuntimeStatusScreen(
 @Composable
 private fun RuntimeOverviewCard(
     runtimeReady: Boolean,
+    startupIssue: RuntimeStartupIssue?,
     runtimeCompatible: Boolean,
     launchReady: Boolean,
     launchSupported: Boolean,
@@ -209,6 +213,8 @@ private fun RuntimeOverviewCard(
                 runtimeReady && !runtimeCompatible ->
                     stringResource(R.string.runtime_version_mismatch_long)
                 runtimeReady -> stringResource(R.string.runtime_ready_long)
+                startupIssue == RuntimeStartupIssue.Anchor -> stringResource(R.string.runtime_anchor_failed)
+                startupIssue == RuntimeStartupIssue.ModuleMismatch -> stringResource(R.string.runtime_module_mismatch)
                 else -> stringResource(R.string.runtime_unavailable_long)
             },
             transitionSpec = fadeThrough(),

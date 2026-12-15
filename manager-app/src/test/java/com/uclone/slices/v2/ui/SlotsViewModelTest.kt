@@ -10,8 +10,10 @@ import com.uclone.slices.v2.runtime.NoRuntimeMaintenance
 import com.uclone.slices.v2.runtime.PackageSnapshot
 import com.uclone.slices.v2.runtime.RuntimeClient
 import com.uclone.slices.v2.runtime.RuntimeCommand
+import com.uclone.slices.v2.runtime.RuntimeLogTail
 import com.uclone.slices.v2.runtime.RuntimeMaintenance
 import com.uclone.slices.v2.runtime.RuntimeReply
+import com.uclone.slices.v2.runtime.RuntimeStartupIssue
 import com.uclone.slices.v2.runtime.SeedMode
 import com.uclone.slices.v2.runtime.SigningIdentity
 import com.uclone.slices.v2.runtime.SigningKind
@@ -1094,6 +1096,55 @@ class SlotsViewModelTest {
     }
 
     @Test
+    fun offlineStatusDiagnosesOncePerVisitWithoutOpeningTheRawLog() {
+        val client = FakeRuntimeClient().apply { nextReply = RuntimeReply.TransportFailure }
+        val log = "ucloned start 2026-12-15 09:11:00 build=old\n" +
+            "runtime namespace anchor could not be started; a reboot is required\n"
+        val maintenance = FakeRuntimeMaintenance(restarts = false, log = log)
+        val vm = slotsViewModel(client, appSource, Dispatchers.Unconfined, maintenance = maintenance)
+        val status = UiIntent.DestinationChanged(ManagerDestination.RuntimeStatus)
+        assertEquals(0, maintenance.logReads)
+        vm.onIntent(status)
+        vm.onIntent(status)
+        assertEquals(1, maintenance.logReads)
+        assertEquals(RuntimeStartupIssue.Anchor, vm.state.value.runtimeStartupIssue)
+        assertNull(vm.state.value.runtimeLog)
+        vm.onIntent(UiIntent.LoadRuntimeLog)
+        assertEquals(log, vm.state.value.runtimeLog)
+        vm.onIntent(UiIntent.DestinationChanged(ManagerDestination.Spaces))
+        assertNull(vm.state.value.runtimeStartupIssue)
+        assertNull(vm.state.value.runtimeLog)
+        vm.onIntent(status)
+        assertEquals(3, maintenance.logReads)
+        vm.onIntent(UiIntent.Refresh)
+        assertTrue(vm.state.value.runtimeReady)
+        assertNull(vm.state.value.runtimeStartupIssue)
+        vm.onIntent(status)
+        assertEquals(3, maintenance.logReads)
+    }
+
+    @Test
+    fun restoredStatusWaitsForProbeAndDropsLateDiagnosisAfterNavigation() {
+        val client = GatedProbeRuntimeClient(RuntimeReply.TransportFailure)
+        val gate = CompletableDeferred<Unit>()
+        val maintenance = FakeRuntimeMaintenance(
+            restarts = false,
+            log = "ucloned start test build=old\nruntime namespace anchor could not be started; a reboot is required",
+        ).apply { beforeLog = { gate.await() } }
+        val vm = slotsViewModel(client, appSource, Dispatchers.Unconfined, maintenance = maintenance)
+        val status = UiIntent.DestinationChanged(ManagerDestination.RuntimeStatus)
+        vm.onIntent(status)
+        assertEquals(0, maintenance.logReads)
+        client.gate.complete(Unit)
+        vm.onIntent(status)
+        assertEquals(1, maintenance.logReads)
+        vm.onIntent(UiIntent.DestinationChanged(ManagerDestination.Spaces))
+        gate.complete(Unit)
+        assertNull(vm.state.value.runtimeStartupIssue)
+        assertNull(vm.state.value.runtimeLog)
+    }
+
+    @Test
     fun runtimeLogIsLoadedOnRequest() {
         val viewModel = slotsViewModel(
             FakeRuntimeClient(),
@@ -1852,6 +1903,7 @@ private class FakeRuntimeMaintenance(
     private val log: String? = null,
 ) : RuntimeMaintenance {
     var restartCalls = 0
+    var logReads = 0
     var beforeLog: (suspend () -> Unit)? = null
 
     override suspend fun restartRuntime(): Boolean {
@@ -1859,9 +1911,10 @@ private class FakeRuntimeMaintenance(
         return restarts
     }
 
-    override suspend fun readLogTail(): String? {
+    override suspend fun readLogTail(): RuntimeLogTail? {
+        logReads++
         beforeLog?.invoke()
-        return log
+        return log?.let { RuntimeLogTail(current = it) }
     }
 }
 

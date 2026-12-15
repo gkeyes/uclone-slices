@@ -11,13 +11,13 @@ import kotlinx.coroutines.runInterruptible
 interface RuntimeMaintenance {
     suspend fun restartRuntime(): Boolean
 
-    suspend fun readLogTail(): String?
+    suspend fun readLogTail(): RuntimeLogTail?
 }
 
 internal class NoRuntimeMaintenance : RuntimeMaintenance {
     override suspend fun restartRuntime(): Boolean = false
 
-    override suspend fun readLogTail(): String? = null
+    override suspend fun readLogTail(): RuntimeLogTail? = null
 }
 
 class RootRuntimeMaintenance internal constructor(
@@ -28,8 +28,8 @@ class RootRuntimeMaintenance internal constructor(
     override suspend fun restartRuntime(): Boolean =
         run(RESTART_COMMAND)?.let { it.exitCode == 0 } ?: false
 
-    override suspend fun readLogTail(): String? =
-        run(LOG_COMMAND)?.takeIf { it.exitCode == 0 }?.stdout
+    override suspend fun readLogTail(): RuntimeLogTail? =
+        run(LOG_COMMAND)?.takeIf { it.exitCode == 0 }?.let { RuntimeLogTail.fromOutput(it.stdout) }
 
     private suspend fun run(command: String): CommandResult? = runInterruptible(Dispatchers.IO) {
         val process = try {
@@ -70,8 +70,9 @@ class RootRuntimeMaintenance internal constructor(
                 "kill -0 \"\$PID\" 2>/dev/null; do sleep 0.2; done; " +
                 "[ -S $RUNTIME_ROOT/runtime.sock ]"
 
+        // Mark the boundary even when the current file is empty, missing or truncated.
         const val LOG_COMMAND =
-            "for f in $RUNTIME_ROOT/ucloned.log.1 $RUNTIME_ROOT/ucloned.log; do " +
-                "[ -f \"\$f\" ] && tail -n 40 \"\$f\"; done; true"
+            "tail -n 40 $RUNTIME_ROOT/ucloned.log.1 2>/dev/null; printf '\\000'; " +
+                "tail -n 40 $RUNTIME_ROOT/ucloned.log 2>/dev/null; true"
     }
 }

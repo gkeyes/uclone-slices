@@ -3,6 +3,7 @@ package com.uclone.slices.v2.ui
 import com.uclone.slices.v2.apps.InstalledApp
 import com.uclone.slices.v2.runtime.ErrorCode
 import com.uclone.slices.v2.runtime.PackageSnapshot
+import com.uclone.slices.v2.runtime.RuntimeStartupIssue
 import com.uclone.slices.v2.runtime.SeedMode
 
 /**
@@ -175,6 +176,7 @@ data class SlotsUiState(
     val pendingDelete: DeleteSpaceUi? = null,
     val pendingUnenroll: UnenrollAppUi? = null,
     val runtimeLog: String? = null,
+    val runtimeStartupIssue: RuntimeStartupIssue? = null,
     /** Manual home order (package names) as saved; empty means the default order. */
     val homeAppOrder: List<String> = emptyList(),
     /** Apps (package names) whose home configuration is hidden, as saved in Manager preferences. */

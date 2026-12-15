@@ -75,7 +75,7 @@ internal class SlotsViewModel(
     // load that started earlier can never mark that partial list as the full catalog.
     private val catalogGeneration = AtomicInteger()
 
-    @Volatile
+    // Under operationLock. A completed read also marks this offline visit as diagnosed.
     private var runtimeLogJob: Job? = null
     val state: StateFlow<SlotsUiState> = mutableState.asStateFlow()
 
@@ -101,11 +101,9 @@ internal class SlotsViewModel(
                 }
             }
             UiIntent.RestartRuntime -> runOperation(OperationUiState.RestartingRuntime) {
-                runtimeLogJob?.cancel()
+                clearRuntimeLog()
                 val restarted = maintenance.restartRuntime()
                 refresh()
-                // A log read issued while restarting describes the old process; drop it.
-                runtimeLogJob?.cancel()
                 val current = state.value
                 mutableState.update {
                     it.copy(
@@ -116,18 +114,10 @@ internal class SlotsViewModel(
                                 post(UiNotice.RuntimeRestartFailed)
                             else -> it.posted
                         },
-                        runtimeLog = null,
                     )
                 }
             }
-            UiIntent.LoadRuntimeLog -> {
-                runtimeLogJob?.cancel()
-                runtimeLogJob = scope.launch {
-                    val log = maintenance.readLogTail()
-                    ensureActive()
-                    mutableState.update { it.copy(runtimeLog = log.orEmpty()) }
-                }
-            }
+            UiIntent.LoadRuntimeLog -> loadRuntimeLog(automatic = false)
             UiIntent.OpenAddApps -> openAddApps()
             UiIntent.OpenRuntimeStatus -> navigateTo(SlotsNavigation.ToRuntimeStatus)
             is UiIntent.OpenBackupRestore -> navigateTo(
@@ -215,6 +205,7 @@ internal class SlotsViewModel(
     private fun destinationChanged(destination: ManagerDestination, packageName: String?) {
         val previous = this.destination
         this.destination = destination
+        if (previous == ManagerDestination.RuntimeStatus && previous != destination) clearRuntimeLog()
         // A package page restored by the back stack (after process death) names its package
         // while this view model has no selection yet: select it now if it is known, otherwise
         // when the refresh lists it.
@@ -273,10 +264,36 @@ internal class SlotsViewModel(
             ManagerDestination.PackageDetails -> if (snapshot.selected == null) {
                 navigate(SlotsNavigation.ToSpaces)
             }
-            ManagerDestination.Spaces,
-            ManagerDestination.BackupRestore,
-            ManagerDestination.RuntimeStatus,
-            -> Unit
+            ManagerDestination.RuntimeStatus -> if (!snapshot.runtimeReady) loadRuntimeLog(automatic = true)
+            ManagerDestination.Spaces, ManagerDestination.BackupRestore -> Unit
+        }
+    }
+
+    private fun clearRuntimeLog() = synchronized(operationLock) {
+        runtimeLogJob?.cancel()
+        runtimeLogJob = null
+        mutableState.update { it.copy(runtimeLog = null, runtimeStartupIssue = null) }
+    }
+
+    private fun loadRuntimeLog(automatic: Boolean) {
+        synchronized(operationLock) {
+            if (operationActive) return
+            if (automatic && (destination != ManagerDestination.RuntimeStatus ||
+                    state.value.runtimeReady || runtimeLogJob != null)
+            ) return
+            runtimeLogJob?.cancel()
+            runtimeLogJob = scope.launch {
+                val log = maintenance.readLogTail()
+                synchronized(operationLock) {
+                    ensureActive()
+                    mutableState.update { current ->
+                        current.copy(
+                            runtimeLog = if (automatic) null else log?.text.orEmpty(),
+                            runtimeStartupIssue = if (current.runtimeReady) null else log?.issue,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -921,6 +938,7 @@ internal class SlotsViewModel(
         val refresh = client.probeAndList()
         when (val probe = refresh.probe) {
             is RuntimeReply.Capabilities -> {
+                clearRuntimeLog()
                 val compatible = probe.matchesManager
                 mutableState.update {
                     it.copy(
@@ -1228,11 +1246,13 @@ internal class SlotsViewModel(
     }
 
     private fun showTransportFailure() {
+        if (state.value.runtimeReady) clearRuntimeLog()
         mutableState.update {
             it.copy(
                 runtimeReady = false,
                 runtimeCompatible = false,
                 launchReady = false,
+                buildId = "",
                 posted = post(UiNotice.RuntimeUnavailable),
                 pendingRename = null,
                 pendingDelete = null,
