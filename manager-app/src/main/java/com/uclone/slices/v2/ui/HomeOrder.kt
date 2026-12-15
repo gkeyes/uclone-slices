@@ -81,3 +81,19 @@ internal fun SlotsUiState.reorderKeys(): List<String> {
     val draft = reorderDraft ?: return emptyList()
     return HomeOrder.merge(draft, orderedManagedApps().map(InstalledApp::packageName))
 }
+
+/** Pure draft updates: dragging and cancellation never write preferences. */
+internal fun SlotsUiState.reduceReorder(intent: ReorderIntent): SlotsUiState {
+    if (intent != ReorderIntent.Start && !reordering) return this
+    return when (intent) {
+        ReorderIntent.Start -> {
+            val keys = orderedManagedApps().map(InstalledApp::packageName)
+            if (keys.size > 1) copy(reorderDraft = keys) else this
+        }
+        ReorderIntent.Cancel -> copy(reorderDraft = null)
+        ReorderIntent.Save -> copy(homeAppOrder = reorderKeys(), reorderDraft = null)
+        is ReorderIntent.MoveTo -> copy(reorderDraft = HomeOrder.moveTo(reorderKeys(), intent.packageName, intent.target))
+        is ReorderIntent.MoveUp -> copy(reorderDraft = HomeOrder.moveUp(reorderKeys(), intent.packageName))
+        is ReorderIntent.MoveDown -> copy(reorderDraft = HomeOrder.moveDown(reorderKeys(), intent.packageName))
+    }
+}

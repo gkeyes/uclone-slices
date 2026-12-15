@@ -11,6 +11,21 @@ import kotlin.test.assertTrue
 
 class HomeOrderTest {
     @Test
+    fun draftIgnoresLateMovesAndReconcilesAppChangesAtSave() {
+        val apps = listOf("aa", "bb", "cc").map { InstalledApp("com.$it", it) }
+        val snapshots = apps.map { PackageSnapshot(it.packageName, "base", listOf(SlotSnapshot("base", "Base"))) }
+        val initial = SlotsUiState(installedApps = apps, packages = snapshots.take(2))
+        val move = ReorderIntent.MoveUp("com.bb")
+        assertEquals(initial, initial.reduceReorder(move))
+        val draft = initial.reduceReorder(ReorderIntent.Start).reduceReorder(move)
+        assertEquals(listOf("com.bb", "com.aa"), draft.reorderDraft)
+        assertEquals(initial, draft.reduceReorder(ReorderIntent.Cancel))
+        val saved = draft.copy(packages = snapshots.drop(1)).reduceReorder(ReorderIntent.Save)
+        assertFalse(saved.reordering)
+        assertEquals(listOf("com.bb", "com.cc"), saved.homeAppOrder)
+    }
+
+    @Test
     fun mergeKeepsSavedOrderAndAppendsNewKeysInSourceOrder() {
         val merged = HomeOrder.merge(
             saved = listOf("c", "a"),

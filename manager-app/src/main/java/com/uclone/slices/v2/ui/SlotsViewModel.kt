@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 internal class SlotsViewModel(
@@ -280,35 +281,9 @@ internal class SlotsViewModel(
     }
 
     private fun reorder(intent: ReorderIntent) {
-        when (intent) {
-            ReorderIntent.Start -> mutableState.update { current ->
-                val keys = current.orderedManagedApps().map(InstalledApp::packageName)
-                if (keys.size > 1) current.copy(reorderDraft = keys) else current
-            }
-            is ReorderIntent.MoveTo -> editDraft {
-                HomeOrder.moveTo(it, intent.packageName, intent.target)
-            }
-            is ReorderIntent.MoveUp -> editDraft { HomeOrder.moveUp(it, intent.packageName) }
-            is ReorderIntent.MoveDown -> editDraft { HomeOrder.moveDown(it, intent.packageName) }
-            ReorderIntent.Cancel -> mutableState.update { it.copy(reorderDraft = null) }
-            ReorderIntent.Save -> {
-                val snapshot = state.value
-                if (snapshot.reorderDraft == null) return
-                val order = snapshot.reorderKeys()
-                uiPreferences.homeAppOrder = order
-                mutableState.update { it.copy(homeAppOrder = order, reorderDraft = null) }
-            }
-        }
-    }
-
-    private fun editDraft(edit: (List<String>) -> List<String>) {
-        mutableState.update { current ->
-            if (current.reorderDraft == null) {
-                current
-            } else {
-                current.copy(reorderDraft = edit(current.reorderKeys()))
-            }
-        }
+        if (intent == ReorderIntent.Save && !state.value.reordering) return
+        val result = mutableState.updateAndGet { it.reduceReorder(intent) }
+        if (intent == ReorderIntent.Save) uiPreferences.homeAppOrder = result.homeAppOrder
     }
 
     private fun openAddApps() {
