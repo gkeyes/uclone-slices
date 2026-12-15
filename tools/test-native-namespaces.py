@@ -17,6 +17,7 @@ CLONE_NEWNS = 0x20000
 MS_BIND, MS_REC, MS_SLAVE, MS_SHARED = 4096, 16384, 1 << 19, 1 << 20
 PACKAGE = "com.example.app"
 MODULE = "/data/adb/modules/uclone-slices-v2/bin"
+INSTALL_ID = "/data/adb/modules/uclone-slices-v2/install.id"
 RUNTIME = "/data/adb/uclone-slices-v2"
 VIEW = MODULE + "/uclone-process-view"
 ANCHOR = MODULE + "/uclone-namespace-anchor"
@@ -44,6 +45,12 @@ def private_namespace():
 def read(path):
     with open(path, "rb") as stream:
         return stream.read().decode().strip()
+
+
+def write_install_id(value):
+    with open(INSTALL_ID, "w") as stream:
+        stream.write(value)
+    os.chmod(INSTALL_ID, 0o600)
 
 
 def identity(pid):
@@ -256,6 +263,39 @@ def main():
     assert status == 0 and upgraded_pid.isdigit()
     os.kill(int(upgraded_pid), signal.SIGTERM)
     os.waitpid(int(upgraded_pid), 0)
+
+    # A module install writes install.id. A record from before that field existed, or one
+    # from a different install, may be replaced. The same installation and boot must still
+    # fail closed so an unexpected namespace loss is never rebuilt from an unrelated view.
+    write_install_id("install-a")
+    assert execute([ANCHOR, "--start"], runtime_slot="slot-2")[0] == 0
+    status, installed_pid = execute([ANCHOR, "--check"])
+    assert status == 0 and installed_pid.isdigit()
+    fields = read(record).split()
+    assert len(fields) == 6 and fields[0] == "namespace-test" and fields[5] == "install-a", fields
+    os.kill(int(installed_pid), signal.SIGTERM)
+    os.waitpid(int(installed_pid), 0)
+    assert execute([ANCHOR, "--start"], runtime_slot="slot-2")[0] != 0
+
+    write_install_id("install-b")
+    assert execute([ANCHOR, "--start"], runtime_slot="slot-2")[0] == 0
+    status, reinstalled_pid = execute([ANCHOR, "--check"])
+    assert status == 0 and reinstalled_pid.isdigit()
+    fields = read(record).split()
+    assert len(fields) == 6 and fields[5] == "install-b", fields
+    os.kill(int(reinstalled_pid), signal.SIGTERM)
+    os.waitpid(int(reinstalled_pid), 0)
+    assert execute([ANCHOR, "--start"], runtime_slot="slot-2")[0] != 0
+
+    with open(record, "w") as stream:
+        stream.write(" ".join(fields[:5]) + "\n")
+    assert execute([ANCHOR, "--start"], runtime_slot="slot-2")[0] == 0
+    status, legacy_pid = execute([ANCHOR, "--check"])
+    assert status == 0 and legacy_pid.isdigit()
+    fields = read(record).split()
+    assert len(fields) == 6 and fields[5] == "install-b", fields
+    os.kill(int(legacy_pid), signal.SIGTERM)
+    os.waitpid(int(legacy_pid), 0)
     assert read("/proc/1/mountinfo") == init_mounts, "later verification escaped into init"
     assert read(f"/proc/{sibling[0]}/mountinfo") == sibling_mounts
     stop(first)

@@ -104,3 +104,29 @@
 `service.sh` 停止旧 anchor 残留进程、删除旧记录并重建；`runtime-entry.sh` 在重建失败时
 把「需要重启」写入 Runtime 日志。同 build 的命名空间在同一 boot 内丢失时仍拒绝重建：
 不能证明账号/维护视图连续。该决定不放宽账号数据视图校验。
+
+## 同版本重装与 Runtime 重启（当前候选）
+
+模块 zip 在版本号不变时重装（例如只重新构建同一版本）也会替换 `ucloned` /
+`uclone-namespace-anchor` 文件；旧 anchor 进程仍持有已删除的旧 inode。仅靠 build 字符串
+无法区分这次安装和同一次安装内的意外丢失，重启 Runtime 会停在这里。
+
+决定：
+
+1. `customize.sh` 每次安装生成新的 `install.id`（UUID，缺失时用时间戳与安装 PID），写入
+   模块目录并保持 `root:root 0600`。
+2. anchor 记录在原有字段后追加安装标识；`open_anchor` 要求记录的安装标识等于当前
+   `install.id`。`--start` 的失败关闭条件收紧为「同一 boot、同一 build **且同一安装标识**」；
+   记录来自另一 build 或另一安装标识时按已完成的模块安装允许重建。
+3. `service.sh` 在发现 anchor 记录属于另一 build 或另一安装标识时，停止旧 anchor、删除
+   旧记录并重建。启动成功的 Runtime 在 `runtime-install-id` 中记录当前安装标识；标识不
+   匹配（或不存在的旧文件）时即使 Runtime 看起来健康也会重新启动，保证安装后不残留旧进程。
+4. Manager 的「重启 Runtime」调用 `service.sh restart`，即使 Runtime 健康也停止旧
+   `ucloned` 并重新启动。同一安装内 anchor 是事务视图的持有者，不因普通重启而重建；只有
+   已完成的模块安装才会替换它。
+5. 没有 `install.id` 的旧模块仍按旧规则失败关闭；任一安装内 anchor 意外丢失且无法证明
+   来自新安装时，仍要求重启手机。
+
+验证：`tools/test-native-namespaces.sh` 覆盖旧五点记录、不同安装标识允许重建、同一
+安装标识失败关闭；`tools/test-kernelsu.sh` 覆盖安装标识写入、`service.sh` restart 模式
+与旧记录替换标记；真机步骤见 `docs/DEVICE_QA.md`。

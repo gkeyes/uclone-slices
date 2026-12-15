@@ -5,7 +5,8 @@ import kotlinx.coroutines.runInterruptible
 
 /**
  * User-triggered recovery for the Runtime process itself. Restarting reuses the module's own
- * `service.sh`, which leaves a healthy Runtime alone and otherwise replaces a dead or stale one.
+ * `service.sh` in restart mode, which restarts the Runtime even when it looks healthy. A module
+ * install also lets the service replace the namespace anchor left by the previous install.
  */
 interface RuntimeMaintenance {
     suspend fun restartRuntime(): Boolean
@@ -58,11 +59,12 @@ class RootRuntimeMaintenance internal constructor(
         const val MODULE = "/data/adb/modules/uclone-slices-v2"
         const val RUNTIME_ROOT = "/data/adb/uclone-slices-v2"
 
-        // service.sh returns right after starting ucloned in the background; wait until its
-        // socket appears or that process is gone, whichever happens first.
+        // service.sh returns right after starting ucloned in the background; "restart" stops a
+        // healthy Runtime as well. Wait until its socket appears or that process is gone,
+        // whichever happens first.
         const val RESTART_COMMAND =
             "[ -f $MODULE/service.sh ] && [ ! -f $MODULE/disable ] && " +
-                "/system/bin/sh $MODULE/service.sh && " +
+                "/system/bin/sh $MODULE/service.sh restart && " +
                 "PID=\$(cat $RUNTIME_ROOT/ucloned.pid 2>/dev/null); " +
                 "while [ ! -S $RUNTIME_ROOT/runtime.sock ] && [ -n \"\$PID\" ] && " +
                 "kill -0 \"\$PID\" 2>/dev/null; do sleep 0.2; done; " +
