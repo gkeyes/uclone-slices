@@ -5,6 +5,7 @@ use super::*;
 use crate::model::{
     DisplayName, PackageAggregate, PackageIdentity, RestorePath, TrashHold, TrashIntent,
 };
+use crate::ports::PackageStore;
 use std::os::unix::fs::symlink;
 
 fn identity() -> PackageIdentity {
@@ -128,11 +129,10 @@ fn pre_v1_binding_backup_records_aggregate_and_both_domain_inventories_once() {
         .join(package.as_str());
     let restored: PackageAggregate =
         serde_json::from_slice(&fs::read(backup_root.join("aggregate.json")).unwrap()).unwrap();
-    let inventory: SlotPairBackup =
+    let inventory: serde_json::Value =
         serde_json::from_slice(&fs::read(backup_root.join("slot-pairs.json")).unwrap()).unwrap();
     assert_eq!(restored, aggregate);
-    assert_eq!(inventory.ce, pairs);
-    assert_eq!(inventory.de, pairs);
+    assert_eq!(inventory, serde_json::json!({"ce": pairs, "de": pairs}));
 }
 
 #[test]
