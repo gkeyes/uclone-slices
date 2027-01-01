@@ -9,7 +9,7 @@ kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.13.0"
 # iOS 27 Liquid Glass: Kyant0/AndroidLiquidGlass backdrop and capsule shapes.
 # Backdrop 2.x requires Kotlin 2.4 metadata; keep the Android glass QA matrix.
-kyant-backdrop = "2.0.1"
+kyant-backdrop = "2.0.2"
 kyant-shapes = "1.2.1"
 lifecycle = "2.10.0"
 # Type-safe Navigation-Compose routes (@Serializable), hence the serialization plugin below.
