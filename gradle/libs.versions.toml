@@ -2,7 +2,7 @@
 activity-compose = "1.13.0"
 agp = "9.5.3"
 compose-bom = "2026.09.00"
-core-ktx = "1.19.1"
+core-ktx = "1.20.0"
 json = "20260814"
 kotlin = "2.4.21"
 kotlinx-coroutines = "1.11.0"
