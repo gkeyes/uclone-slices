@@ -4,7 +4,7 @@ agp = "9.5.3"
 compose-bom = "2026.09.00"
 core-ktx = "1.19.1"
 json = "20260814"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.13.0"
 # iOS 27 Liquid Glass: Kyant0/AndroidLiquidGlass backdrop and capsule shapes.
